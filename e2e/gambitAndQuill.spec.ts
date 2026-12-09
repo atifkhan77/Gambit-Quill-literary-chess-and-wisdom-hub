@@ -147,14 +147,26 @@ test.describe('Gambit & Quill E2E Suite', () => {
     await enterAsGuest(page, '/');
     await page.getByRole('button', { name: /Library & Reader/i }).click();
 
-    // Open AI Engine & Model Manager modal cleanly from Reader header pill
-    await page.getByTestId('reader-ai-pill').click();
+    // Open AI Engine & Model Manager modal from Navbar sticky header pill and verify zero clipping
+    await page.getByTestId('navbar-ai-pill').click();
     await expect(page.getByTestId('ai-model-manager-modal')).toBeVisible();
+
+    const viewport = page.viewportSize()!;
+    const headerBox = await page
+      .getByRole('heading', { name: /AI Quiz & Literary Tutor Engine/i })
+      .boundingBox();
+    const doneBox = await page.getByTestId('ai-manager-done-btn').boundingBox();
+    expect(headerBox).not.toBeNull();
+    expect(doneBox).not.toBeNull();
+    expect(headerBox!.y).toBeGreaterThanOrEqual(0);
+    expect(doneBox!.y).toBeGreaterThanOrEqual(0);
+    expect(doneBox!.y + doneBox!.height).toBeLessThanOrEqual(viewport.height);
+
     await expect(page.getByTestId('webgpu-status-text')).toBeVisible();
     await page.getByTestId('ai-mode-semantic').click();
     await expect(page.getByTestId('active-ai-tier-label')).toHaveText(/Standard Engine/i);
     await page.getByTestId('ai-mode-auto').click();
-    await page.getByRole('button', { name: 'Done' }).click();
+    await page.getByTestId('ai-manager-done-btn').click();
     expect(pageErrors).toEqual([]);
 
     await page.getByRole('button', { name: /\+ Import Book/i }).click();

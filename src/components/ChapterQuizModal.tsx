@@ -16,6 +16,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { useState } from 'react';
+import { createPortal } from 'react-dom';
 import { askAiTutorFollowUp } from '../ai/aiEngine';
 import { useGame } from '../context/useGame';
 import type { Book, Chapter, QuizQuestion } from '../types/game';
@@ -340,47 +341,54 @@ export function ChapterQuizModal({ book, chapter, onClose }: ChapterQuizModalPro
     ? `${activePersona.name}: "Sharp synthesis—you saw beneath the surface move to the principle guiding it."`
     : `${activePersona.name}: "Inspect the supporting passage carefully; the chapter's logic gives the exact counter-idea."`;
 
-  return (
+  const modalBody = (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-stone-950/70 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-stone-950/75 backdrop-blur-sm p-4 overflow-y-auto"
       role="dialog"
       aria-modal="true"
       aria-label={`Chapter quiz for ${chapter.title}`}
     >
-      <div className="relative max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-3xl border border-amber-900/20 bg-[#fcfaf5] p-6 sm:p-8 shadow-2xl">
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Close quiz"
-          className="absolute right-5 top-5 rounded-full p-2 text-stone-400 transition hover:bg-stone-200/70 hover:text-stone-700 cursor-pointer"
-        >
-          <X className="h-5 w-5" />
-        </button>
-
-        {!finishedResult ? (
-          <div>
-            {/* Header & Streak Meter */}
-            <div className="mb-5 pr-8">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-xs font-bold uppercase tracking-wider text-amber-800">
-                  Chapter {chapter.chapterNumber} • {chapter.title}
+      <div className="relative w-full max-w-2xl max-h-[88vh] flex flex-col rounded-2xl bg-[#fbf8f1] text-stone-900 shadow-2xl border border-stone-300 overflow-hidden">
+        {/* Sticky Header */}
+        <div className="shrink-0 border-b border-stone-200 px-6 py-4 flex items-start justify-between gap-4">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-bold uppercase tracking-wider text-amber-800">
+                Chapter {chapter.chapterNumber} • {chapter.title}
+              </span>
+              {!finishedResult && (currentStreak >= 2 || bestStreak >= 2) && (
+                <span
+                  data-testid="streak-badge"
+                  className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-bold text-amber-900 border border-amber-300"
+                >
+                  <Flame className="h-3.5 w-3.5 text-orange-600" />
+                  1.5x Ink Streak
                 </span>
-                {(currentStreak >= 2 || bestStreak >= 2) && (
-                  <span
-                    data-testid="streak-badge"
-                    className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-bold text-amber-900 border border-amber-300"
-                  >
-                    <Flame className="h-3.5 w-3.5 text-orange-600" />
-                    1.5x Ink Streak
-                  </span>
-                )}
-              </div>
+              )}
+            </div>
+            {!finishedResult && (
+              <p className="mt-0.5 text-xs font-semibold text-stone-500">
+                Question {currentIndex + 1} of {questions.length} • {correctCount} correct
+              </p>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close quiz"
+            className="shrink-0 rounded-full p-2 text-stone-400 transition hover:bg-stone-200/70 hover:text-stone-700 cursor-pointer"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
 
-              <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <span className="text-xs font-semibold text-stone-500">
-                    Question {currentIndex + 1} of {questions.length}
-                  </span>
+        {/* Independently Scrollable Body */}
+        <div className="flex-1 overflow-y-auto px-6 py-4 space-y-4">
+          {!finishedResult ? (
+            <div>
+              {/* Progress & Format Badge */}
+              <div className="mb-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   {activeQuestion && (
                     <span
                       data-testid="question-format-badge"
@@ -390,18 +398,14 @@ export function ChapterQuizModal({ book, chapter, onClose }: ChapterQuizModalPro
                     </span>
                   )}
                 </div>
-                <span className="text-xs font-semibold text-emerald-700">
-                  {correctCount} correct
-                </span>
-              </div>
 
-              <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-stone-200">
-                <div
-                  className="h-full rounded-full bg-amber-700 transition-all duration-300"
-                  style={{ width: `${((currentIndex + 1) / questions.length) * 100}%` }}
-                />
+                <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-stone-200">
+                  <div
+                    className="h-full rounded-full bg-amber-700 transition-all duration-300"
+                    style={{ width: `${((currentIndex + 1) / questions.length) * 100}%` }}
+                  />
+                </div>
               </div>
-            </div>
 
             {/* Optional Confident Wager before Final Question */}
             {canOfferWager && (
@@ -771,8 +775,90 @@ export function ChapterQuizModal({ book, chapter, onClose }: ChapterQuizModalPro
               </div>
             )}
 
-            {/* Next Button + Optional Custom Quiz Regenerate */}
-            <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
+            </div>
+          ) : (
+            /* Summary Screen */
+            <div className="text-center py-2">
+              <div
+                className={`mx-auto flex h-16 w-16 items-center justify-center rounded-2xl ${
+                  finishedResult.passed
+                    ? 'bg-emerald-900 text-amber-200'
+                    : 'bg-rose-900 text-rose-100'
+                }`}
+              >
+                {finishedResult.passed ? (
+                  <Award className="h-8 w-8" />
+                ) : (
+                  <RotateCcw className="h-8 w-8" />
+                )}
+              </div>
+
+              <h2 className="mt-4 font-display text-2xl font-bold text-stone-900">
+                {finishedResult.passed ? 'Chapter Mastered!' : 'Almost There'}
+              </h2>
+              <p className="mt-1 text-sm text-stone-600">
+                You scored{' '}
+                <strong className="text-stone-900">
+                  {correctCount}/{questions.length} ({finishedResult.scorePercent}%)
+                </strong>
+              </p>
+
+              {finishedResult.passed ? (
+                <div className="mt-5 space-y-3 text-left">
+                  {finishedResult.inkEarned > 0 ? (
+                    <div className="flex items-center justify-between rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3">
+                      <div>
+                        <span className="text-sm font-semibold text-emerald-950">
+                          Mastery Reward
+                        </span>
+                        {(finishedResult.streakBonusApplied || finishedResult.wagerDelta !== 0) && (
+                          <p className="text-[11px] text-emerald-800">
+                            {finishedResult.streakBonusApplied ? 'Includes 1.5x Streak (+10 Ink) ' : ''}
+                            {finishedResult.wagerDelta > 0
+                              ? `• Wager Won (+${finishedResult.wagerDelta} Ink)`
+                              : finishedResult.wagerDelta < 0
+                                ? `• Wager Lost (${finishedResult.wagerDelta} Ink)`
+                                : ''}
+                          </p>
+                        )}
+                      </div>
+                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-700 px-3 py-1 text-xs font-bold text-white">
+                        <Sparkles className="h-3.5 w-3.5" />+{finishedResult.inkEarned} Ink
+                      </span>
+                    </div>
+                  ) : (
+                    <div className="rounded-2xl border border-stone-200 bg-stone-50 px-4 py-3 text-center text-xs text-stone-600">
+                      {finishedResult.isShortExcerpt
+                        ? 'Short Excerpt (<150 words) — Practice Mode awards 0 Ink.'
+                        : 'You have already claimed the Mastery Ink for this chapter.'}
+                    </div>
+                  )}
+
+                  {unlockedQuote && (
+                    <div className="rounded-2xl border border-amber-300 bg-amber-50 p-4">
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-amber-900">
+                        Bonus Quote Unlocked in Vault
+                      </span>
+                      <p className="mt-1.5 font-serif text-sm italic text-stone-800">
+                        “{unlockedQuote.text}”
+                      </p>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <p className="mt-4 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-900">
+                  Score at least <strong>70%</strong> to master this chapter and earn +25 Ink. Review
+                  the chapter notes and try again!
+                </p>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Sticky Footer */}
+        <div className="shrink-0 border-t border-stone-200 px-6 py-3 flex flex-wrap items-center justify-between gap-3 bg-[#f5f0e6]">
+          {!finishedResult ? (
+            <>
               {book.source === 'custom' ? (
                 <button
                   type="button"
@@ -791,95 +877,19 @@ export function ChapterQuizModal({ book, chapter, onClose }: ChapterQuizModalPro
                 type="button"
                 disabled={!hasAnswered}
                 onClick={handleNext}
-                className="rounded-xl bg-stone-900 px-6 py-2.5 text-sm font-semibold text-amber-50 transition hover:bg-stone-800 disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
+                className="rounded-xl bg-stone-900 px-6 py-2 text-sm font-semibold text-amber-50 transition hover:bg-stone-800 disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
               >
                 {currentIndex + 1 < questions.length ? 'Next Question' : 'View Results'}
               </button>
-            </div>
-          </div>
-        ) : (
-          /* Summary Screen */
-          <div className="text-center">
-            <div
-              className={`mx-auto flex h-16 w-16 items-center justify-center rounded-2xl ${
-                finishedResult.passed
-                  ? 'bg-emerald-900 text-amber-200'
-                  : 'bg-rose-900 text-rose-100'
-              }`}
-            >
-              {finishedResult.passed ? (
-                <Award className="h-8 w-8" />
-              ) : (
-                <RotateCcw className="h-8 w-8" />
-              )}
-            </div>
-
-            <h2 className="mt-4 font-display text-2xl font-bold text-stone-900">
-              {finishedResult.passed ? 'Chapter Mastered!' : 'Almost There'}
-            </h2>
-            <p className="mt-1 text-sm text-stone-600">
-              You scored{' '}
-              <strong className="text-stone-900">
-                {correctCount}/{questions.length} ({finishedResult.scorePercent}%)
-              </strong>
-            </p>
-
-            {finishedResult.passed ? (
-              <div className="mt-5 space-y-3 text-left">
-                {finishedResult.inkEarned > 0 ? (
-                  <div className="flex items-center justify-between rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3">
-                    <div>
-                      <span className="text-sm font-semibold text-emerald-950">
-                        Mastery Reward
-                      </span>
-                      {(finishedResult.streakBonusApplied || finishedResult.wagerDelta !== 0) && (
-                        <p className="text-[11px] text-emerald-800">
-                          {finishedResult.streakBonusApplied ? 'Includes 1.5x Streak (+10 Ink) ' : ''}
-                          {finishedResult.wagerDelta > 0
-                            ? `• Wager Won (+${finishedResult.wagerDelta} Ink)`
-                            : finishedResult.wagerDelta < 0
-                              ? `• Wager Lost (${finishedResult.wagerDelta} Ink)`
-                              : ''}
-                        </p>
-                      )}
-                    </div>
-                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-700 px-3 py-1 text-xs font-bold text-white">
-                      <Sparkles className="h-3.5 w-3.5" />+{finishedResult.inkEarned} Ink
-                    </span>
-                  </div>
-                ) : (
-                  <div className="rounded-2xl border border-stone-200 bg-stone-50 px-4 py-3 text-center text-xs text-stone-600">
-                    {finishedResult.isShortExcerpt
-                      ? 'Short Excerpt (<150 words) — Practice Mode awards 0 Ink.'
-                      : 'You have already claimed the Mastery Ink for this chapter.'}
-                  </div>
-                )}
-
-                {unlockedQuote && (
-                  <div className="rounded-2xl border border-amber-300 bg-amber-50 p-4">
-                    <span className="text-[11px] font-bold uppercase tracking-wider text-amber-900">
-                      Bonus Quote Unlocked in Vault
-                    </span>
-                    <p className="mt-1.5 font-serif text-sm italic text-stone-800">
-                      “{unlockedQuote.text}”
-                    </p>
-                  </div>
-                )}
-              </div>
-            ) : (
-              <p className="mt-4 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-900">
-                Score at least <strong>70%</strong> to master this chapter and earn +25 Ink. Review
-                the chapter notes and try again!
-              </p>
-            )}
-
-            <div className="mt-6 flex flex-wrap gap-3">
+            </>
+          ) : (
+            <div className="flex w-full flex-wrap items-center justify-end gap-3">
               {book.source === 'custom' && (
                 <button
                   type="button"
                   disabled={regenerating}
                   onClick={handleRegenerateQuiz}
-                  className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-amber-700/35 bg-amber-50 px-4 py-2.5 text-xs font-semibold text-amber-950 hover:bg-amber-100 disabled:opacity-50 cursor-pointer"
+                  className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-amber-700/35 bg-amber-50 px-4 py-2 text-xs font-semibold text-amber-950 hover:bg-amber-100 disabled:opacity-50 cursor-pointer"
                 >
                   <RefreshCw className={`h-3.5 w-3.5 ${regenerating ? 'animate-spin' : ''}`} />
                   {regenerating ? 'Regenerating...' : '↻ Regenerate Conceptual Quiz'}
@@ -889,7 +899,7 @@ export function ChapterQuizModal({ book, chapter, onClose }: ChapterQuizModalPro
                 <button
                   type="button"
                   onClick={() => handleRetry()}
-                  className="flex-1 rounded-xl bg-amber-800 px-4 py-2.5 text-sm font-semibold text-white hover:bg-amber-900 cursor-pointer"
+                  className="rounded-xl bg-amber-800 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-900 cursor-pointer"
                 >
                   Retry Quiz
                 </button>
@@ -897,14 +907,17 @@ export function ChapterQuizModal({ book, chapter, onClose }: ChapterQuizModalPro
               <button
                 type="button"
                 onClick={onClose}
-                className="flex-1 rounded-xl bg-stone-900 px-4 py-2.5 text-sm font-semibold text-amber-50 hover:bg-stone-800 cursor-pointer"
+                className="rounded-xl bg-stone-900 px-5 py-2 text-sm font-semibold text-amber-50 hover:bg-stone-800 cursor-pointer"
               >
                 Return to Reader
               </button>
             </div>
-          </div>
-        )}
+          )}
+        </div>
       </div>
     </div>
   );
+
+  if (typeof document === 'undefined') return modalBody;
+  return createPortal(modalBody, document.body);
 }

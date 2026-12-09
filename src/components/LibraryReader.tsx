@@ -348,24 +348,27 @@ export function LibraryReader() {
   return (
     <div className="mx-auto max-w-5xl px-4 py-6 sm:px-6">
       {/* Top Reader Toolbar */}
-      <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-900/15 bg-white px-4 py-3 shadow-sm">
-        <div className="flex items-center gap-3">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-900/15 bg-white px-4 py-3 shadow-sm">
+        <div className="flex min-w-0 items-center gap-3">
           <button
             type="button"
             onClick={() => setViewMode('shelf')}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-stone-200 px-3 py-1.5 text-xs font-semibold text-stone-700 hover:bg-stone-50 cursor-pointer"
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-stone-200 px-3 py-1.5 text-xs font-semibold text-stone-700 hover:bg-stone-50 cursor-pointer"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             Bookshelf
           </button>
-          <div className="hidden sm:block">
-            <p className="text-xs font-semibold text-stone-500">{activeBook.title}</p>
-            <p className="text-xs text-stone-400">by {activeBook.author}</p>
+          <div className="hidden min-w-0 sm:block">
+            <p className="max-w-xs truncate text-xs font-semibold text-stone-700">
+              {activeBook.title}
+            </p>
+            <p className="max-w-xs truncate text-xs text-stone-400">by {activeBook.author}</p>
           </div>
         </div>
 
-        {/* Typography & Paper Controls */}
-        <div className="flex flex-wrap items-center gap-3">
+        {/* AI Pill + Typography & Paper Controls */}
+        <div className="flex flex-wrap items-center gap-2.5">
+          <AiBrainStatusPill compact />
           {/* Font Size */}
           <div className="flex items-center gap-1 rounded-xl bg-stone-100 p-1">
             <Type className="ml-1.5 h-3.5 w-3.5 text-stone-500" />
@@ -405,36 +408,37 @@ export function LibraryReader() {
         </div>
       </div>
 
-      {/* Chapter Selector Strip */}
-      <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap gap-2">
-          {activeBook.chapters.map((ch) => {
-            const isCurrent = ch.id === activeChapter.id;
-            const chMastered = player.masteredChapters.includes(ch.id);
-            const chRead = player.readChapters.includes(ch.id);
-            return (
-              <button
-                key={ch.id}
-                type="button"
-                onClick={() => openBookChapter(activeBook.id, ch.id)}
-                className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
-                  isCurrent
-                    ? 'border-stone-900 bg-stone-900 text-amber-50'
-                    : 'border-stone-200 bg-white text-stone-700 hover:bg-stone-50'
-                }`}
-              >
-                <span>Ch. {ch.chapterNumber}</span>
-                {chMastered ? (
-                  <Award className="h-3.5 w-3.5 text-emerald-400" />
-                ) : chRead ? (
-                  <Check className="h-3.5 w-3.5 text-amber-500" />
-                ) : null}
-              </button>
-            );
-          })}
+      {/* Compact Chapter Dropdown & Prev/Next Bar */}
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-2.5">
+        <div className="flex min-w-0 flex-1 items-center gap-2">
+          <label htmlFor="reader-chapter-select" className="sr-only">
+            Select Chapter
+          </label>
+          <select
+            id="reader-chapter-select"
+            data-testid="reader-chapter-select"
+            value={activeChapter.id}
+            onChange={(e) => openBookChapter(activeBook.id, e.target.value)}
+            className="w-full max-w-md truncate rounded-xl border border-stone-200 bg-white px-3 py-2 text-xs font-semibold text-stone-800 shadow-xs focus:border-amber-700 focus:outline-none cursor-pointer"
+          >
+            {activeBook.chapters.map((ch) => {
+              const chMastered = player.masteredChapters.includes(ch.id);
+              const chRead = player.readChapters.includes(ch.id);
+              const statusTag = chMastered ? ' (Mastered)' : chRead ? ' (Read)' : '';
+              return (
+                <option key={ch.id} value={ch.id}>
+                  Ch. {ch.chapterNumber}: {ch.title}
+                  {statusTag}
+                </option>
+              );
+            })}
+          </select>
+          <span className="hidden shrink-0 text-xs font-medium text-stone-500 sm:inline">
+            {activeChapterIndex + 1} / {activeBook.chapters.length}
+          </span>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 items-center gap-2">
           <button
             type="button"
             disabled={activeChapterIndex === 0}

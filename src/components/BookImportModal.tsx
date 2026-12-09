@@ -13,6 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import { useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useGame } from '../context/useGame';
 import type { GeneratorConfig } from '../types/game';
 import {
@@ -132,37 +133,41 @@ export function BookImportModal({ onClose, onImported }: BookImportModalProps) {
 
   const totalSelectedWords = chapters.reduce((sum, ch) => sum + ch.wordCount, 0);
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-stone-950/65 p-4 backdrop-blur-xs">
-      <div className="relative max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-3xl border border-amber-900/20 bg-[#fffcf5] p-6 shadow-2xl sm:p-8">
-        <button
-          type="button"
-          onClick={onClose}
-          disabled={isGenerating}
-          className="absolute right-5 top-5 rounded-lg p-1.5 text-stone-400 hover:bg-stone-100 hover:text-stone-700 cursor-pointer disabled:opacity-40"
-          aria-label="Close importer"
-        >
-          <X className="h-5 w-5" />
-        </button>
-
-        {/* Modal Header */}
-        <div className="pr-8">
-          <div className="inline-flex items-center gap-1.5 rounded-full bg-amber-100 px-3 py-1 text-xs font-semibold text-amber-900">
-            <BookPlus className="h-3.5 w-3.5" />
-            <span>Custom Book Importer</span>
+  const modalBody = (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-stone-950/75 backdrop-blur-sm p-4 overflow-y-auto">
+      <div className="relative w-full max-w-2xl max-h-[88vh] flex flex-col rounded-2xl bg-[#fbf8f1] text-stone-900 shadow-2xl border border-stone-300 overflow-hidden">
+        {/* Sticky Modal Header */}
+        <div className="shrink-0 border-b border-stone-200 px-6 py-4 flex items-start justify-between gap-4">
+          <div>
+            <div className="inline-flex items-center gap-1.5 rounded-full bg-amber-100 px-3 py-1 text-xs font-semibold text-amber-900">
+              <BookPlus className="h-3.5 w-3.5" />
+              <span>Custom Book Importer</span>
+            </div>
+            <h2 className="mt-1.5 font-display text-xl sm:text-2xl font-bold text-stone-900">
+              Import Your Own Book
+            </h2>
+            <p className="mt-0.5 text-xs sm:text-sm text-stone-600">
+              Supports <code className="rounded bg-stone-100 px-1 py-0.5 text-xs">.pdf</code>,{' '}
+              <code className="rounded bg-stone-100 px-1 py-0.5 text-xs">.epub</code>,{' '}
+              <code className="rounded bg-stone-100 px-1 py-0.5 text-xs">.docx</code>,{' '}
+              <code className="rounded bg-stone-100 px-1 py-0.5 text-xs">.txt</code>, and{' '}
+              <code className="rounded bg-stone-100 px-1 py-0.5 text-xs">.md</code> files up to 50
+              MB. Parsed privately in your browser.
+            </p>
           </div>
-          <h2 className="mt-2 font-display text-2xl font-bold text-stone-900">
-            Import Your Own Book
-          </h2>
-          <p className="mt-1 text-sm text-stone-600">
-            Supports <code className="rounded bg-stone-100 px-1 py-0.5 text-xs">.pdf</code>,{' '}
-            <code className="rounded bg-stone-100 px-1 py-0.5 text-xs">.epub</code>,{' '}
-            <code className="rounded bg-stone-100 px-1 py-0.5 text-xs">.docx</code>,{' '}
-            <code className="rounded bg-stone-100 px-1 py-0.5 text-xs">.txt</code>, and{' '}
-            <code className="rounded bg-stone-100 px-1 py-0.5 text-xs">.md</code> files up to 50
-            MB. Parsed privately in your browser.
-          </p>
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={isGenerating}
+            className="shrink-0 rounded-full p-1.5 text-stone-400 hover:bg-stone-200/70 hover:text-stone-700 cursor-pointer disabled:opacity-40"
+            aria-label="Close importer"
+          >
+            <X className="h-5 w-5" />
+          </button>
         </div>
+
+        {/* Independently Scrollable Body */}
+        <div className="flex-1 overflow-y-auto px-6 py-4 space-y-4">
 
         {/* Generator Mode Toggle */}
         <div className="mt-5 rounded-2xl border border-stone-200 bg-white p-4">
@@ -471,42 +476,48 @@ export function BookImportModal({ onClose, onImported }: BookImportModalProps) {
                 </div>
               )}
             </div>
-
-            {/* Action Buttons */}
-            <div className="flex flex-wrap items-center justify-end gap-3">
-              <button
-                type="button"
-                disabled={isGenerating}
-                onClick={onClose}
-                className="rounded-xl border border-stone-200 bg-white px-4 py-2.5 text-sm font-semibold text-stone-700 hover:bg-stone-50 cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                disabled={isGenerating || chapters.length === 0}
-                onClick={() => void handleConfirmImport()}
-                className="inline-flex items-center gap-2 rounded-xl bg-stone-900 px-5 py-2.5 text-sm font-semibold text-amber-50 hover:bg-stone-800 disabled:opacity-50 cursor-pointer"
-              >
-                {isGenerating ? (
-                  <>
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                    <span>
-                      Generating Quizzes ({progress?.done ?? 0}/{progress?.total ?? chapters.length}
-                      )...
-                    </span>
-                  </>
-                ) : (
-                  <>
-                    <Sparkles className="h-4 w-4 text-amber-300" />
-                    <span>Import &amp; Generate Quizzes</span>
-                  </>
-                )}
-              </button>
-            </div>
           </div>
         )}
+        </div>
+
+        {/* Sticky Footer */}
+        <div className="shrink-0 border-t border-stone-200 px-6 py-3 flex flex-wrap items-center justify-end gap-3 bg-[#f5f0e6]">
+          <button
+            type="button"
+            disabled={isGenerating}
+            onClick={onClose}
+            className="rounded-xl border border-stone-300 bg-white px-4 py-2 text-sm font-semibold text-stone-700 hover:bg-stone-50 cursor-pointer"
+          >
+            Cancel
+          </button>
+          {parsedBook && (
+            <button
+              type="button"
+              disabled={isGenerating || chapters.length === 0}
+              onClick={() => void handleConfirmImport()}
+              className="inline-flex items-center gap-2 rounded-xl bg-stone-900 px-5 py-2 text-sm font-semibold text-amber-50 hover:bg-stone-800 disabled:opacity-50 cursor-pointer"
+            >
+              {isGenerating ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  <span>
+                    Generating Quizzes ({progress?.done ?? 0}/{progress?.total ?? chapters.length}
+                    )...
+                  </span>
+                </>
+              ) : (
+                <>
+                  <Sparkles className="h-4 w-4 text-amber-300" />
+                  <span>Import &amp; Generate Quizzes</span>
+                </>
+              )}
+            </button>
+          )}
+        </div>
       </div>
     </div>
   );
+
+  if (typeof document === 'undefined') return modalBody;
+  return createPortal(modalBody, document.body);
 }
