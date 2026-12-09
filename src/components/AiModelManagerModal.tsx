@@ -75,13 +75,9 @@ export function AiModelManagerModal({ onClose }: AiModelManagerModalProps) {
   };
 
   const handleDownloadModel = async () => {
-    if (!capabilities?.hasWebGpu) {
-      setErrorMsg('WebGPU is unavailable in this browser. Using Standard / Cloud tiers cleanly.');
-      return;
-    }
     setErrorMsg(null);
     setDownloading(true);
-    setDownloadProgress({ progress: 0.02, text: 'Initializing WebGPU AI worker...' });
+    setDownloadProgress({ progress: 0.02, text: 'Checking WebGPU hardware adapter...' });
 
     try {
       await preloadWebLlmModel(config.webLlmModel, (evt) => {
@@ -93,9 +89,14 @@ export function AiModelManagerModal({ onClose }: AiModelManagerModalProps) {
       await refreshCapabilities();
       pushToast('Local Neural AI model cached for offline use!', 'unlock');
     } catch (err) {
-      setErrorMsg(
-        err instanceof Error ? err.message : 'Failed to initialize local WebGPU model.'
-      );
+      const detail =
+        err instanceof Error
+          ? err.message
+          : err && typeof err === 'object' && 'message' in err
+            ? String((err as { message: unknown }).message)
+            : String(err);
+      setDownloadProgress(null);
+      setErrorMsg(detail);
     } finally {
       setDownloading(false);
     }
@@ -304,7 +305,10 @@ export function AiModelManagerModal({ onClose }: AiModelManagerModalProps) {
             )}
 
             {errorMsg && (
-              <p className="mt-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800">
+              <p
+                data-testid="webllm-error-banner"
+                className="mt-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800 break-words"
+              >
                 {errorMsg}
               </p>
             )}
@@ -313,7 +317,7 @@ export function AiModelManagerModal({ onClose }: AiModelManagerModalProps) {
               <button
                 type="button"
                 data-testid="download-webllm-btn"
-                disabled={downloading || !capabilities?.hasWebGpu}
+                disabled={downloading}
                 onClick={() => void handleDownloadModel()}
                 className="inline-flex items-center gap-1.5 rounded-xl bg-amber-800 px-4 py-2 text-xs font-bold text-white hover:bg-amber-900 disabled:opacity-45 cursor-pointer"
               >

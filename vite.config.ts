@@ -12,6 +12,9 @@ const basePath =
 // https://vite.dev/config/
 export default defineConfig({
   base: basePath,
+  worker: {
+    format: 'es',
+  },
   plugins: [
     react(),
     tailwindcss(),
@@ -20,7 +23,7 @@ export default defineConfig({
       includeAssets: ['favicon.svg', 'robots.txt'],
       workbox: {
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2,mjs}'],
-        maximumFileSizeToCacheInBytes: 6 * 1024 * 1024, // Accommodates pdf.worker.min.mjs
+        maximumFileSizeToCacheInBytes: 8 * 1024 * 1024, // Accommodates pdf.worker and WebLLM bundles
       },
       manifest: {
         name: 'Gambit & Quill',

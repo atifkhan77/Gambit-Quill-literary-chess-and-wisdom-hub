@@ -4,7 +4,9 @@ import {
   detectAiCapabilities,
   extractJsonObjectWithRepair,
   generateConceptualQuizWithAI,
+  resolveWebLlmModelId,
   validateAiQuizPayload,
+  validateWebGpuHardware,
 } from '../aiEngine';
 
 describe('Phase 9 AI Engine, Repair, Compression & Fallback Ladder', () => {
@@ -137,5 +139,14 @@ Therefore, always verify what structural square a pawn abandons before committin
       expect(JSON.stringify(q)).not.toContain('_______');
       expect(q.sourceExcerpt?.trim().length).toBeGreaterThan(10);
     }
+  });
+
+  it('validates WebGPU hardware adapter presence and resolves prebuilt WebLLM model IDs dynamically', async () => {
+    await expect(validateWebGpuHardware()).rejects.toThrow(/WebGPU is not supported/i);
+
+    const qwenResolved = await resolveWebLlmModelId('Qwen2.5-1.5B-Instruct-q4f16_1-MLC');
+    const llamaResolved = await resolveWebLlmModelId('Llama-3.2-1B-Instruct-q4f16_1-MLC');
+    expect(qwenResolved).toContain('Qwen2.5-1.5B-Instruct');
+    expect(llamaResolved).toContain('Llama-3.2-1B-Instruct');
   });
 });

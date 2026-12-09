@@ -90,9 +90,51 @@ let cachedEngine: MLCEngineInterface | null = null;
 let cachedEngineModelId: WebLlmModelId | null = null;
 let initializingPromise: Promise<MLCEngineInterface> | null = null;
 
+interface GpuLike {
+  requestAdapter?: () => Promise<unknown | null>;
+}
+
+function getNavigatorGpu(): GpuLike | undefined {
+  if (typeof navigator === 'undefined' || !('gpu' in navigator)) return undefined;
+  return (navigator as unknown as { gpu?: GpuLike }).gpu;
+}
+
 export function isWebGpuSupported(): boolean {
-  if (typeof navigator === 'undefined') return false;
-  return Boolean((navigator as Navigator & { gpu?: unknown }).gpu);
+  return Boolean(getNavigatorGpu());
+}
+
+export async function validateWebGpuHardware(): Promise<void> {
+  const gpu = getNavigatorGpu();
+  if (!gpu) {
+    throw new Error(
+      'WebGPU is not supported in this browser. Use Chrome/Edge 113+ or switch to Standard TF-IDF / Gemini API.'
+    );
+  }
+  const adapter = await gpu.requestAdapter?.();
+  if (!adapter) {
+    throw new Error(
+      'No active WebGPU graphics adapter found. Enable Hardware Acceleration in browser settings.'
+    );
+  }
+}
+
+export async function resolveWebLlmModelId(requested: WebLlmModelId): Promise<string> {
+  try {
+    const { prebuiltAppConfig } = await import('@mlc-ai/web-llm');
+    const list = prebuiltAppConfig?.model_list ?? [];
+    if (list.some((m) => m.model_id === requested)) {
+      return requested;
+    }
+    const familyPrefix = requested.includes('Llama-3.2-1B-Instruct')
+      ? 'Llama-3.2-1B-Instruct'
+      : 'Qwen2.5-1.5B-Instruct';
+    const preferred =
+      list.find((m) => m.model_id.includes(familyPrefix) && m.model_id.includes('q4f16_1')) ??
+      list.find((m) => m.model_id.includes(familyPrefix));
+    return preferred?.model_id ?? requested;
+  } catch {
+    return requested;
+  }
 }
 
 function getChromeLanguageModel(): ChromeLanguageModelApi | null {
@@ -116,10 +158,50 @@ export async function checkChromeAiAvailable(): Promise<boolean> {
 export async function isWebLlmModelCached(modelId: WebLlmModelId): Promise<boolean> {
   if (typeof caches === 'undefined') return false;
   try {
+    const resolvedId = await resolveWebLlmModelId(modelId);
     const { hasModelInCache } = await import('@mlc-ai/web-llm');
-    return await hasModelInCache(modelId);
+    return await hasModelInCache(resolvedId);
   } catch {
     return false;
+  }
+}
+
+async function initViaWebWorker(
+  resolvedModelId: string,
+  initProgressCallback: (report: InitProgressReport) => void
+): Promise<MLCEngineInterface> {
+  const { CreateWebWorkerMLCEngine } = await import('@mlc-ai/web-llm');
+  const worker = new Worker(new URL('../workers/webLlm.worker.ts', import.meta.url), {
+    type: 'module',
+  });
+
+  let detachError = () => {};
+  const workerErrorPromise = new Promise<never>((_, reject) => {
+    const onError = (evt: Event) => {
+      const msg =
+        'message' in evt && typeof (evt as ErrorEvent).message === 'string' && (evt as ErrorEvent).message
+          ? (evt as ErrorEvent).message
+          : 'Web Worker script failed to load';
+      reject(new Error(`Worker load error: ${msg}`));
+    };
+    worker.addEventListener('error', onError, { once: true });
+    detachError = () => worker.removeEventListener('error', onError);
+  });
+
+  try {
+    return await Promise.race([
+      CreateWebWorkerMLCEngine(worker, resolvedModelId, { initProgressCallback }),
+      workerErrorPromise,
+    ]);
+  } catch (err) {
+    try {
+      worker.terminate();
+    } catch {
+      // Ignore worker termination cleanup error
+    }
+    throw err;
+  } finally {
+    detachError();
   }
 }
 
@@ -127,9 +209,7 @@ export async function getOrInitWebLlmEngine(
   modelId: WebLlmModelId,
   onProgress?: (evt: AiProgressEvent) => void
 ): Promise<MLCEngineInterface> {
-  if (!isWebGpuSupported()) {
-    throw new Error('WebGPU is not available in this browser.');
-  }
+  await validateWebGpuHardware();
 
   if (cachedEngine && cachedEngineModelId === modelId) {
     return cachedEngine;
@@ -150,19 +230,30 @@ export async function getOrInitWebLlmEngine(
 
   cachedEngineModelId = modelId;
   initializingPromise = (async () => {
-    const { CreateWebWorkerMLCEngine } = await import('@mlc-ai/web-llm');
-    const worker = new Worker(new URL('../workers/webLlm.worker.ts', import.meta.url), {
-      type: 'module',
-    });
+    const resolvedModelId = await resolveWebLlmModelId(modelId);
+    const { CreateMLCEngine } = await import('@mlc-ai/web-llm');
+    const initProgressCallback = (report: InitProgressReport) => {
+      onProgress?.({
+        progress: report.progress,
+        text: report.text,
+      });
+    };
 
-    const engine = await CreateWebWorkerMLCEngine(worker, modelId, {
-      initProgressCallback: (report: InitProgressReport) => {
-        onProgress?.({
-          progress: report.progress,
-          text: report.text,
-        });
-      },
-    });
+    let engine: MLCEngineInterface;
+    try {
+      engine = await initViaWebWorker(resolvedModelId, initProgressCallback);
+    } catch (workerErr) {
+      const workerMsg =
+        workerErr instanceof Error ? workerErr.message : String(workerErr);
+      onProgress?.({
+        progress: 0.05,
+        text: `Worker unavailable (${workerMsg}); falling back to direct WebGPU engine...`,
+      });
+      engine = await CreateMLCEngine(resolvedModelId, {
+        initProgressCallback,
+      });
+    }
+
     cachedEngine = engine;
     initializingPromise = null;
     return engine;
@@ -195,8 +286,9 @@ export async function clearWebLlmModelCache(modelId: WebLlmModelId): Promise<voi
   }
 
   if (typeof caches !== 'undefined') {
+    const resolvedId = await resolveWebLlmModelId(modelId);
     const { deleteModelAllInfoInCache } = await import('@mlc-ai/web-llm');
-    await deleteModelAllInfoInCache(modelId);
+    await deleteModelAllInfoInCache(resolvedId);
   }
 }
 
