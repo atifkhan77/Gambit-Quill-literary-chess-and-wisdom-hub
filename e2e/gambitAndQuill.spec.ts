@@ -17,6 +17,8 @@ async function solveBook1Chapter1Quiz(page: Page, verifyPhase8Ui = false) {
   if (verifyPhase8Ui) {
     await page.getByTestId('toggle-passage-proof').click();
     await expect(page.getByTestId('passage-proof-content')).toBeVisible();
+    await page.getByTestId('ask-ai-tutor-btn').click();
+    await expect(page.getByTestId('ai-tutor-response')).toBeVisible();
   }
   await page.getByRole('button', { name: 'Next Question' }).click();
 
@@ -136,9 +138,24 @@ test.describe('Gambit & Quill E2E Suite', () => {
     await expect(page.getByText('1/3 Chapters Mastered')).toBeVisible();
   });
 
-  test('3. Custom Book Importer (.txt) & IndexedDB persistence across reload', async ({ page }) => {
+  test('3. Custom Book Importer (.txt), AI Engine Manager & IndexedDB persistence across reload', async ({
+    page,
+  }) => {
+    const pageErrors: string[] = [];
+    page.on('pageerror', (err) => pageErrors.push(err.message));
+
     await enterAsGuest(page, '/');
     await page.getByRole('button', { name: /Library & Reader/i }).click();
+
+    // Open AI Engine & Model Manager modal cleanly from Reader header pill
+    await page.getByTestId('reader-ai-pill').click();
+    await expect(page.getByTestId('ai-model-manager-modal')).toBeVisible();
+    await expect(page.getByTestId('webgpu-status-text')).toBeVisible();
+    await page.getByTestId('ai-mode-semantic').click();
+    await expect(page.getByTestId('active-ai-tier-label')).toHaveText(/Standard Engine/i);
+    await page.getByTestId('ai-mode-auto').click();
+    await page.getByRole('button', { name: 'Done' }).click();
+    expect(pageErrors).toEqual([]);
 
     await page.getByRole('button', { name: /\+ Import Book/i }).click();
     await expect(page.getByRole('heading', { name: 'Import Your Own Book' })).toBeVisible();

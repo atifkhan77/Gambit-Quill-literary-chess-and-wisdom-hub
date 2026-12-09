@@ -1,7 +1,9 @@
 import {
   AlertTriangle,
   BookPlus,
+  Brain,
   Check,
+  Cpu,
   FileText,
   KeyRound,
   Loader2,
@@ -87,8 +89,8 @@ export function BookImportModal({ onClose, onImported }: BookImportModalProps) {
 
   const handleConfirmImport = async () => {
     if (!parsedBook || chapters.length === 0) return;
-    if (genConfig.mode === 'ai' && !genConfig.apiKey?.trim()) {
-      setError('Please enter an API key or switch to the Instant Offline Generator.');
+    if (genConfig.mode === 'gemini_api' && !genConfig.geminiApiKey?.trim()) {
+      setError('Please enter a Gemini API key or select Auto Capability Ladder / Standard Engine.');
       return;
     }
 
@@ -165,15 +167,15 @@ export function BookImportModal({ onClose, onImported }: BookImportModalProps) {
         {/* Generator Mode Toggle */}
         <div className="mt-5 rounded-2xl border border-stone-200 bg-white p-4">
           <span className="block text-xs font-semibold uppercase tracking-wider text-stone-500">
-            Quiz &amp; Quote Generator Engine
+            Quiz &amp; Quote AI Engine
           </span>
           <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
             <button
               type="button"
               disabled={isGenerating}
-              onClick={() => handleConfigChange({ mode: 'offline' })}
+              onClick={() => handleConfigChange({ mode: 'auto' })}
               className={`flex items-start gap-2.5 rounded-xl border p-3 text-left transition cursor-pointer ${
-                genConfig.mode === 'offline'
+                genConfig.mode === 'auto'
                   ? 'border-amber-700 bg-amber-50/70'
                   : 'border-stone-200 hover:bg-stone-50'
               }`}
@@ -181,10 +183,10 @@ export function BookImportModal({ onClose, onImported }: BookImportModalProps) {
               <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
               <div>
                 <p className="text-xs font-bold text-stone-900">
-                  Instant Offline Generator (Free)
+                  Auto Capability Ladder (Recommended)
                 </p>
                 <p className="mt-0.5 text-[11px] text-stone-600">
-                  Zero API keys. Local sentence-scoring &amp; cloze MCQs.
+                  Uses Gemini Key, Chrome AI, Cached WebGPU LLM, or TF-IDF Semantic fallback.
                 </p>
               </div>
             </button>
@@ -192,49 +194,78 @@ export function BookImportModal({ onClose, onImported }: BookImportModalProps) {
             <button
               type="button"
               disabled={isGenerating}
-              onClick={() => handleConfigChange({ mode: 'ai' })}
+              onClick={() => handleConfigChange({ mode: 'webllm' })}
               className={`flex items-start gap-2.5 rounded-xl border p-3 text-left transition cursor-pointer ${
-                genConfig.mode === 'ai'
+                genConfig.mode === 'webllm'
+                  ? 'border-emerald-700 bg-emerald-50/70'
+                  : 'border-stone-200 hover:bg-stone-50'
+              }`}
+            >
+              <Brain className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700" />
+              <div>
+                <p className="text-xs font-bold text-stone-900">Local Neural AI (WebGPU)</p>
+                <p className="mt-0.5 text-[11px] text-stone-600">
+                  Private offline Qwen/Llama GPU model in a Web Worker.
+                </p>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              disabled={isGenerating}
+              onClick={() => handleConfigChange({ mode: 'gemini_api' })}
+              className={`flex items-start gap-2.5 rounded-xl border p-3 text-left transition cursor-pointer ${
+                genConfig.mode === 'gemini_api'
                   ? 'border-stone-900 bg-stone-900 text-amber-50'
                   : 'border-stone-200 hover:bg-stone-50 text-stone-900'
               }`}
             >
               <KeyRound className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
               <div>
-                <p className="text-xs font-bold">AI Deep Quiz Generator (API Key)</p>
+                <p className="text-xs font-bold">Gemini Cloud Structured API</p>
                 <p
                   className={`mt-0.5 text-[11px] ${
-                    genConfig.mode === 'ai' ? 'text-amber-100/75' : 'text-stone-600'
+                    genConfig.mode === 'gemini_api' ? 'text-amber-100/75' : 'text-stone-600'
                   }`}
                 >
-                  BYOK Gemini or OpenAI with automatic offline fallback.
+                  Fast gemini-2.5-flash JSON schema generation with your API key.
+                </p>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              disabled={isGenerating}
+              onClick={() => handleConfigChange({ mode: 'semantic' })}
+              className={`flex items-start gap-2.5 rounded-xl border p-3 text-left transition cursor-pointer ${
+                genConfig.mode === 'semantic'
+                  ? 'border-amber-700 bg-amber-50/70'
+                  : 'border-stone-200 hover:bg-stone-50'
+              }`}
+            >
+              <Cpu className="mt-0.5 h-4 w-4 shrink-0 text-stone-700" />
+              <div>
+                <p className="text-xs font-bold text-stone-900">
+                  Instant TF-IDF Semantic (CPU)
+                </p>
+                <p className="mt-0.5 text-[11px] text-stone-600">
+                  Zero download, zero network. Extracts conceptual scenarios &amp; chains.
                 </p>
               </div>
             </button>
           </div>
 
-          {genConfig.mode === 'ai' && (
-            <div className="mt-3 flex flex-col gap-2 border-t border-stone-100 pt-3 sm:flex-row">
-              <select
-                value={genConfig.provider ?? 'gemini'}
-                onChange={(e) =>
-                  handleConfigChange({ provider: e.target.value as 'gemini' | 'openai' })
-                }
-                disabled={isGenerating}
-                aria-label="AI Provider"
-                className="rounded-xl border border-stone-200 bg-stone-50 px-3 py-2 text-xs font-semibold text-stone-800"
-              >
-                <option value="gemini">Google Gemini (2.5 Flash)</option>
-                <option value="openai">OpenAI (GPT-4o mini)</option>
-              </select>
+          {(genConfig.mode === 'gemini_api' || genConfig.mode === 'auto') && (
+            <div className="mt-3 flex flex-col gap-2 border-t border-stone-100 pt-3 sm:flex-row sm:items-center">
+              <span className="text-xs font-semibold text-stone-600 shrink-0">
+                Optional Gemini API Key:
+              </span>
               <input
                 type="password"
-                value={genConfig.apiKey ?? ''}
-                onChange={(e) => handleConfigChange({ apiKey: e.target.value })}
+                value={genConfig.geminiApiKey ?? ''}
+                onChange={(e) => handleConfigChange({ geminiApiKey: e.target.value })}
                 disabled={isGenerating}
-                placeholder={`Paste ${
-                  genConfig.provider === 'openai' ? 'OpenAI' : 'Gemini'
-                } API key (saved locally)`}
+                placeholder="Paste free Google AI Studio key (optional — saved locally)"
                 className="flex-1 rounded-xl border border-stone-200 bg-white px-3 py-2 text-xs text-stone-900 placeholder:text-stone-400"
               />
             </div>

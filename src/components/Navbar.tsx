@@ -2,6 +2,7 @@ import { BookOpen, Crown, Feather, Home, Quote, Sparkles, Target, WifiOff, X } f
 import { useGame } from '../context/useGame';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import type { NavTab } from '../types/game';
+import { AiBrainStatusPill } from './AiBrainStatusPill';
 import { AvatarIcon } from './AvatarIcon';
 import { PlayerProfileModal } from './PlayerProfileModal';
 
@@ -74,8 +75,9 @@ export function Navbar() {
             })}
           </nav>
 
-          {/* Clickable Profile Pill + Live Ink HUD & Offline Indicator */}
+          {/* Clickable Profile Pill + Live Ink HUD & AI/Offline Indicators */}
           <div className="order-2 flex items-center gap-2 md:order-3">
+            <AiBrainStatusPill compact />
             {!isOnline && (
               <div
                 data-testid="offline-badge"

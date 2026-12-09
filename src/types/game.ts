@@ -90,10 +90,17 @@ export interface BoardTheme {
   cost: number;
 }
 
+export type AiEngineMode = 'auto' | 'webllm' | 'gemini_api' | 'semantic';
+
+export type WebLlmModelId =
+  | 'Qwen2.5-1.5B-Instruct-q4f16_1-MLC'
+  | 'Llama-3.2-1B-Instruct-q4f16_1-MLC';
+
 export interface GeneratorConfig {
-  mode: 'offline' | 'ai';
-  provider?: 'gemini' | 'openai';
-  apiKey?: string;
+  mode: AiEngineMode;
+  webLlmModel: WebLlmModelId;
+  geminiApiKey?: string;
+  questionCount: number;
 }
 
 export interface OpeningLine {

@@ -303,7 +303,11 @@ describe('Offline Content Generator & Anti-Farm Guardrails', () => {
       parsed,
       parsed.chapters,
       { title: parsed.title, author: parsed.author, coverAccentColor: '#7c2d12' },
-      { mode: 'offline' }
+      {
+        mode: 'semantic',
+        webLlmModel: 'Qwen2.5-1.5B-Instruct-q4f16_1-MLC',
+        questionCount: 4,
+      }
     );
 
     expect(book.chapters[0].wordCount).toBeLessThan(MIN_INK_WORD_COUNT);

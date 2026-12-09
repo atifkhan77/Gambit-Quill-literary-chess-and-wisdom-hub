@@ -17,6 +17,7 @@ import { useMemo, useState } from 'react';
 import { useGame } from '../context/useGame';
 import type { ReaderFontSize, ReaderPaperTheme } from '../types/game';
 import { countWords, MIN_INK_WORD_COUNT } from '../utils/bookParser';
+import { AiBrainStatusPill } from './AiBrainStatusPill';
 import { BookImportModal } from './BookImportModal';
 import { ChapterQuizModal } from './ChapterQuizModal';
 
@@ -155,6 +156,7 @@ export function LibraryReader() {
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2.5">
+            <AiBrainStatusPill />
             <button
               type="button"
               onClick={() => setImportOpen(true)}

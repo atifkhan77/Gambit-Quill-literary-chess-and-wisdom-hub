@@ -966,8 +966,22 @@ export function GameProvider({
 
       const genConfig = playerCoreRef.current.generatorConfig;
       const assets =
-        genConfig.mode === 'ai' && genConfig.apiKey?.trim()
-          ? await generateAIChapterAssets(
+        genConfig.mode === 'semantic'
+          ? generateOfflineChapterAssets(
+              {
+                id: targetChapter.id,
+                chapterNumber: targetChapter.chapterNumber,
+                title: targetChapter.title,
+                content: cleanContent,
+              },
+              {
+                bookId: targetBook.id,
+                bookTitle: targetBook.title,
+                author: targetBook.author,
+                otherChapterSentences: allOtherSentences,
+              }
+            )
+          : await generateAIChapterAssets(
               {
                 id: targetChapter.id,
                 chapterNumber: targetChapter.chapterNumber,
@@ -981,20 +995,6 @@ export function GameProvider({
                 otherChapterSentences: allOtherSentences,
               },
               genConfig
-            )
-          : generateOfflineChapterAssets(
-              {
-                id: targetChapter.id,
-                chapterNumber: targetChapter.chapterNumber,
-                title: targetChapter.title,
-                content: cleanContent,
-              },
-              {
-                bookId: targetBook.id,
-                bookTitle: targetBook.title,
-                author: targetBook.author,
-                otherChapterSentences: allOtherSentences,
-              }
             );
 
       const updatedBook: Book = {

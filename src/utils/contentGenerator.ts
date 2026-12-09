@@ -1,3 +1,8 @@
+import {
+  generateConceptualQuizWithAI,
+  type AiEngineTierUsed,
+  type AiProgressEvent,
+} from '../ai/aiEngine';
 import type {
   Book,
   Chapter,
@@ -431,6 +436,7 @@ export interface ChapterAssetsResult {
   quiz: QuizQuestion[];
   usedFallback?: boolean;
   errorMessage?: string;
+  engineUsed?: AiEngineTierUsed;
 }
 
 export function generateOfflineChapterAssets(
@@ -573,165 +579,6 @@ export function generateOfflineChapterAssets(
   return { quotes, quiz: quiz.slice(0, 4) };
 }
 
-interface AIRawQuestion {
-  type?: 'conceptual_mcq' | 'scenario' | 'sequence_order' | 'concept_match';
-  cognitiveLevel?: 'Comprehension' | 'Application' | 'Analysis';
-  prompt?: string;
-  question?: string;
-  scenarioContext?: string;
-  options?: string[];
-  correctIndex?: number;
-  items?: string[];
-  pairs?: Array<{ left: string; right: string }>;
-  explanation?: string;
-  sourceExcerpt?: string;
-}
-
-interface AIRawPayload {
-  quotes?: string[];
-  questions?: AIRawQuestion[];
-}
-
-function validateAIPayload(
-  rawText: string,
-  chapter: { id: string; title: string },
-  bookContext: { bookId: string; bookTitle: string; author: string }
-): ChapterAssetsResult | null {
-  try {
-    const cleaned = rawText
-      .replace(/^```json\s*/i, '')
-      .replace(/^```\s*/i, '')
-      .replace(/```$/i, '')
-      .trim();
-    const parsed = JSON.parse(cleaned) as AIRawPayload;
-
-    if (!Array.isArray(parsed.questions) || parsed.questions.length < 3) {
-      return null;
-    }
-
-    const validQuestions: QuizQuestion[] = [];
-    for (let i = 0; i < Math.min(4, parsed.questions.length); i++) {
-      const q = parsed.questions[i];
-      const promptText = (q?.prompt ?? q?.question ?? '').trim();
-      const explanationText = typeof q?.explanation === 'string' ? q.explanation.trim() : '';
-
-      // Reject empty prompts or legacy fill-in-the-blank trivia
-      if (!promptText || promptText.includes('_______') || !explanationText) {
-        continue;
-      }
-
-      const cognitiveLevel =
-        q.cognitiveLevel === 'Application' ||
-        q.cognitiveLevel === 'Analysis' ||
-        q.cognitiveLevel === 'Comprehension'
-          ? q.cognitiveLevel
-          : 'Comprehension';
-      const sourceExcerpt =
-        typeof q.sourceExcerpt === 'string' && q.sourceExcerpt.trim().length > 0
-          ? q.sourceExcerpt.trim()
-          : undefined;
-
-      if (q.type === 'sequence_order' && Array.isArray(q.items) && q.items.length >= 3) {
-        const cleanItems = q.items
-          .filter((item) => typeof item === 'string' && item.trim().length > 0)
-          .map((item) => item.trim())
-          .slice(0, 4);
-        if (cleanItems.length >= 3) {
-          validQuestions.push({
-            id: `${chapter.id}-ai-q-${i + 1}`,
-            type: 'sequence_order',
-            cognitiveLevel,
-            prompt: promptText,
-            items: cleanItems,
-            explanation: explanationText,
-            sourceExcerpt,
-          });
-        }
-        continue;
-      }
-
-      if (q.type === 'concept_match' && Array.isArray(q.pairs) && q.pairs.length >= 3) {
-        const cleanPairs = q.pairs
-          .filter(
-            (p) =>
-              p &&
-              typeof p.left === 'string' &&
-              p.left.trim().length > 0 &&
-              typeof p.right === 'string' &&
-              p.right.trim().length > 0
-          )
-          .slice(0, 3)
-          .map((p) => ({ left: p.left.trim(), right: p.right.trim() }));
-        if (cleanPairs.length === 3) {
-          validQuestions.push({
-            id: `${chapter.id}-ai-q-${i + 1}`,
-            type: 'concept_match',
-            cognitiveLevel,
-            prompt: promptText,
-            pairs: cleanPairs,
-            explanation: explanationText,
-            sourceExcerpt,
-          });
-        }
-        continue;
-      }
-
-      if (
-        Array.isArray(q.options) &&
-        q.options.length === 4 &&
-        q.options.every((o) => typeof o === 'string' && o.trim().length > 0) &&
-        typeof q.correctIndex === 'number' &&
-        q.correctIndex >= 0 &&
-        q.correctIndex <= 3
-      ) {
-        validQuestions.push({
-          id: `${chapter.id}-ai-q-${i + 1}`,
-          type: q.type === 'scenario' ? 'scenario' : 'conceptual_mcq',
-          cognitiveLevel,
-          scenarioContext:
-            typeof q.scenarioContext === 'string' && q.scenarioContext.trim().length > 0
-              ? q.scenarioContext.trim()
-              : undefined,
-          prompt: promptText,
-          options: q.options.map((o) => o.trim()),
-          correctIndex: q.correctIndex,
-          explanation: explanationText,
-          sourceExcerpt,
-        });
-      }
-    }
-
-    if (validQuestions.length < 3) return null;
-
-    const validQuotes: Quote[] = (Array.isArray(parsed.quotes) ? parsed.quotes : [])
-      .filter((t) => typeof t === 'string' && t.trim().length >= 25)
-      .slice(0, 2)
-      .map((text, idx) => ({
-        id: `${chapter.id}-q-${idx + 1}`,
-        bookId: bookContext.bookId,
-        chapterId: chapter.id,
-        bookTitle: bookContext.bookTitle,
-        author: bookContext.author,
-        text: text.trim().replace(/^["“]|["”]$/g, ''),
-        tag: 'Custom',
-        isUnlockedByDefault: false,
-        unlockTrigger: idx === 0 ? 'inline' : 'quiz',
-        unlockHint:
-          idx === 0
-            ? `Click the highlighted passage in "${chapter.title}" of ${bookContext.bookTitle}.`
-            : `Master "${chapter.title}" of ${bookContext.bookTitle} by passing its quiz.`,
-        isCustom: true,
-      }));
-
-    return {
-      quotes: validQuotes,
-      quiz: validQuestions,
-    };
-  } catch {
-    return null;
-  }
-}
-
 export async function generateAIChapterAssets(
   chapter: { id: string; chapterNumber: number; title: string; content: string },
   bookContext: {
@@ -740,140 +587,49 @@ export async function generateAIChapterAssets(
     author: string;
     otherChapterSentences?: string[];
   },
-  config: GeneratorConfig
+  config: GeneratorConfig,
+  onProgress?: (evt: AiProgressEvent) => void
 ): Promise<ChapterAssetsResult> {
-  if (config.mode !== 'ai' || !config.apiKey?.trim()) {
-    return generateOfflineChapterAssets(chapter, bookContext);
-  }
+  const aiResult = await generateConceptualQuizWithAI({
+    chapterId: chapter.id,
+    chapterTitle: chapter.title,
+    bookTitle: bookContext.bookTitle,
+    author: bookContext.author,
+    chapterText: chapter.content,
+    config,
+    otherChapterSentences: bookContext.otherChapterSentences,
+    onProgress,
+  });
 
-  const excerpt = chapter.content.slice(0, 12000);
-  const prompt = `Analyze this book chapter ("${chapter.title}" from "${bookContext.bookTitle}" by ${bookContext.author}) using Bloom's Taxonomy (Application & Analysis levels).
-NEVER create fill-in-the-blank ("_______") questions or shallow vocabulary trivia.
-Return ONLY valid JSON matching this schema:
-{
-  "quotes": ["verbatim impactful quote 1 (60-200 chars)", "verbatim impactful quote 2 (60-200 chars)"],
-  "questions": [
-    {
-      "type": "scenario",
-      "cognitiveLevel": "Application",
-      "scenarioContext": "A realistic dilemma applying the chapter's principle",
-      "prompt": "Applied judgment question",
-      "options": ["Option A", "Option B", "Option C", "Option D"],
-      "correctIndex": 0,
-      "explanation": "Why this choice reflects the author's principle",
-      "sourceExcerpt": "Verbatim 1-2 sentence proof from the text"
-    },
-    {
-      "type": "conceptual_mcq",
-      "cognitiveLevel": "Analysis",
-      "prompt": "Cause-and-effect or contrast analysis question",
-      "options": ["Option A", "Option B", "Option C", "Option D"],
-      "correctIndex": 1,
-      "explanation": "Analytical reasoning grounded in the chapter",
-      "sourceExcerpt": "Verbatim 1-2 sentence proof from the text"
-    },
-    {
-      "type": "sequence_order",
-      "cognitiveLevel": "Analysis",
-      "prompt": "Order these causal/narrative steps from the chapter:",
-      "items": ["Step 1", "Step 2", "Step 3"],
-      "explanation": "Why this causal progression holds",
-      "sourceExcerpt": "Verbatim 1-2 sentence proof from the text"
-    },
-    {
-      "type": "concept_match",
-      "cognitiveLevel": "Comprehension",
-      "prompt": "Pair each passage or event with its underlying principle:",
-      "pairs": [
-        { "left": "Passage/event 1", "right": "Principle 1" },
-        { "left": "Passage/event 2", "right": "Principle 2" },
-        { "left": "Passage/event 3", "right": "Principle 3" }
-      ],
-      "explanation": "How these ideas connect",
-      "sourceExcerpt": "Verbatim 1-2 sentence proof from the text"
-    }
-  ]
-}
-Provide exactly 2 quotes and 4 conceptual questions (including at least 1 scenario, 1 conceptual_mcq, and 1 sequence_order or concept_match).
+  let validQuotes: Quote[] = aiResult.quotes.map((text, idx) => ({
+    id: `${chapter.id}-q-${idx + 1}`,
+    bookId: bookContext.bookId,
+    chapterId: chapter.id,
+    bookTitle: bookContext.bookTitle,
+    author: bookContext.author,
+    text,
+    tag: 'Custom',
+    isUnlockedByDefault: false,
+    unlockTrigger: idx === 0 ? 'inline' : 'quiz',
+    unlockHint:
+      idx === 0
+        ? `Click the highlighted passage in "${chapter.title}" of ${bookContext.bookTitle}.`
+        : `Master "${chapter.title}" of ${bookContext.bookTitle} by passing its quiz.`,
+    isCustom: true,
+  }));
 
-CHAPTER TEXT:
-${excerpt}`;
-
-  try {
-    const provider = config.provider ?? 'gemini';
-    const apiKey = config.apiKey.trim();
-
-    let rawResponseText = '';
-
-    if (provider === 'gemini') {
-      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: prompt }] }],
-          generationConfig: {
-            responseMimeType: 'application/json',
-            temperature: 0.4,
-          },
-        }),
-      });
-      if (!res.ok) {
-        throw new Error(`Gemini API returned status ${res.status}`);
-      }
-      const data = (await res.json()) as {
-        candidates?: { content?: { parts?: { text?: string }[] } }[];
-      };
-      rawResponseText = data.candidates?.[0]?.content?.parts?.[0]?.text ?? '';
-    } else {
-      const res = await fetch('https://api.openai.com/v1/chat/completions', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${apiKey}`,
-        },
-        body: JSON.stringify({
-          model: 'gpt-4o-mini',
-          response_format: { type: 'json_object' },
-          temperature: 0.4,
-          messages: [
-            {
-              role: 'system',
-              content:
-                'You extract verbatim quotes and write conceptual, multi-format reading comprehension quizzes (never fill-in-the-blank trivia) as strict JSON.',
-            },
-            { role: 'user', content: prompt },
-          ],
-        }),
-      });
-      if (!res.ok) {
-        throw new Error(`OpenAI API returned status ${res.status}`);
-      }
-      const data = (await res.json()) as {
-        choices?: { message?: { content?: string } }[];
-      };
-      rawResponseText = data.choices?.[0]?.message?.content ?? '';
-    }
-
-    const validated = validateAIPayload(rawResponseText, chapter, bookContext);
-    if (!validated) {
-      throw new Error('AI response did not match expected JSON schema.');
-    }
-
-    if (validated.quotes.length === 0) {
-      const offline = generateOfflineChapterAssets(chapter, bookContext);
-      validated.quotes = offline.quotes;
-    }
-
-    return { ...validated, usedFallback: false };
-  } catch (err) {
+  if (validQuotes.length === 0) {
     const offline = generateOfflineChapterAssets(chapter, bookContext);
-    return {
-      ...offline,
-      usedFallback: true,
-      errorMessage: err instanceof Error ? err.message : 'AI request failed',
-    };
+    validQuotes = offline.quotes;
   }
+
+  return {
+    quotes: validQuotes,
+    quiz: aiResult.quiz,
+    usedFallback: aiResult.usedFallback,
+    errorMessage: aiResult.errorMessage,
+    engineUsed: aiResult.engineUsed,
+  };
 }
 
 function injectInlineQuoteMarker(content: string, inlineQuote: Quote | undefined): string {
@@ -915,8 +671,17 @@ export async function buildImportedBookWithAssets(
     const otherSentences = allSentences.filter((s) => !raw.content.includes(s)).slice(0, 12);
 
     const assets =
-      generatorConfig.mode === 'ai'
-        ? await generateAIChapterAssets(
+      generatorConfig.mode === 'semantic'
+        ? generateOfflineChapterAssets(
+            { id: chapterId, chapterNumber: i + 1, title: raw.title, content: raw.content },
+            {
+              bookId,
+              bookTitle: metadata.title,
+              author: metadata.author,
+              otherChapterSentences: otherSentences,
+            }
+          )
+        : await generateAIChapterAssets(
             { id: chapterId, chapterNumber: i + 1, title: raw.title, content: raw.content },
             {
               bookId,
@@ -925,15 +690,6 @@ export async function buildImportedBookWithAssets(
               otherChapterSentences: otherSentences,
             },
             generatorConfig
-          )
-        : generateOfflineChapterAssets(
-            { id: chapterId, chapterNumber: i + 1, title: raw.title, content: raw.content },
-            {
-              bookId,
-              bookTitle: metadata.title,
-              author: metadata.author,
-              otherChapterSentences: otherSentences,
-            }
           );
 
     if (assets.usedFallback) fallbackCount++;

@@ -2,18 +2,62 @@ import { Chess } from 'chess.js';
 import { LITERARY_PERSONAS } from '../data/personasData';
 import { BOARD_THEMES, QUOTES } from '../data/seedData';
 import type {
+  AiEngineMode,
   AuthUser,
   AvatarId,
+  GeneratorConfig,
   InkTransaction,
   MultiplayerMatchRecord,
   PlayerProfile,
   PlayerState,
+  WebLlmModelId,
 } from '../types/game';
 import type { PublicPlayerBadge } from '../types/multiplayer';
 
 export const MIN_MULTIPLAYER_REWARD_PLIES = 4;
 export const MAX_LEDGER_ENTRIES = 50;
 export const MAX_RECENT_MATCHES = 30;
+
+interface LegacyGeneratorConfig {
+  mode?: string;
+  provider?: string;
+  apiKey?: string;
+  webLlmModel?: string;
+  geminiApiKey?: string;
+  questionCount?: number;
+}
+
+export function normalizeGeneratorConfig(raw?: LegacyGeneratorConfig): GeneratorConfig {
+  const validModels: WebLlmModelId[] = [
+    'Qwen2.5-1.5B-Instruct-q4f16_1-MLC',
+    'Llama-3.2-1B-Instruct-q4f16_1-MLC',
+  ];
+  const validModes: AiEngineMode[] = ['auto', 'webllm', 'gemini_api', 'semantic'];
+
+  let mode: AiEngineMode = 'auto';
+  if (raw?.mode && validModes.includes(raw.mode as AiEngineMode)) {
+    mode = raw.mode as AiEngineMode;
+  } else if (raw?.mode === 'offline') {
+    mode = 'semantic';
+  } else if (raw?.mode === 'ai') {
+    mode = 'gemini_api';
+  }
+
+  const webLlmModel: WebLlmModelId =
+    raw?.webLlmModel && validModels.includes(raw.webLlmModel as WebLlmModelId)
+      ? (raw.webLlmModel as WebLlmModelId)
+      : 'Qwen2.5-1.5B-Instruct-q4f16_1-MLC';
+
+  return {
+    mode,
+    webLlmModel,
+    geminiApiKey: raw?.geminiApiKey ?? raw?.apiKey ?? '',
+    questionCount:
+      typeof raw?.questionCount === 'number' && raw.questionCount >= 3 && raw.questionCount <= 5
+        ? raw.questionCount
+        : 4,
+  };
+}
 
 const DEFAULT_UNLOCKED_QUOTES = QUOTES.filter((q) => q.isUnlockedByDefault).map((q) => q.id);
 const DEFAULT_UNLOCKED_PERSONAS = LITERARY_PERSONAS.filter((p) => p.unlockCost === 0).map(
@@ -53,9 +97,10 @@ export function buildInitialPlayerStateForUser(user: AuthUser): PlayerState {
     customBooks: [],
     customQuotes: [],
     generatorConfig: {
-      mode: 'offline',
-      provider: 'gemini',
-      apiKey: '',
+      mode: 'auto',
+      webLlmModel: 'Qwen2.5-1.5B-Instruct-q4f16_1-MLC',
+      geminiApiKey: '',
+      questionCount: 4,
     },
     profile: baseProfile,
   };
@@ -144,11 +189,7 @@ export function loadUserPlayerState(user: AuthUser): PlayerState {
       },
       customBooks: [],
       customQuotes: Array.isArray(parsed.customQuotes) ? parsed.customQuotes : [],
-      generatorConfig: {
-        mode: parsed.generatorConfig?.mode ?? 'offline',
-        provider: parsed.generatorConfig?.provider ?? 'gemini',
-        apiKey: parsed.generatorConfig?.apiKey ?? '',
-      },
+      generatorConfig: normalizeGeneratorConfig(parsed.generatorConfig as LegacyGeneratorConfig),
       profile: hydrateProfileForUser(parsed.profile, user),
     };
   } catch {

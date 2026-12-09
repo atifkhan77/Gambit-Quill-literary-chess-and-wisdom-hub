@@ -7,6 +7,8 @@ import {
   ChevronDown,
   ChevronUp,
   Flame,
+  Loader2,
+  MessageCircle,
   RefreshCw,
   RotateCcw,
   Sparkles,
@@ -14,6 +16,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { useState } from 'react';
+import { askAiTutorFollowUp } from '../ai/aiEngine';
 import { useGame } from '../context/useGame';
 import type { Book, Chapter, QuizQuestion } from '../types/game';
 import {
@@ -82,6 +85,8 @@ export function ChapterQuizModal({ book, chapter, onClose }: ChapterQuizModalPro
 
   // Proof & progression
   const [showProof, setShowProof] = useState(false);
+  const [tutorLoading, setTutorLoading] = useState(false);
+  const [tutorReply, setTutorReply] = useState<{ explanation: string; tier: string } | null>(null);
   const [correctCount, setCorrectCount] = useState(0);
   const [currentStreak, setCurrentStreak] = useState(0);
   const [bestStreak, setBestStreak] = useState(0);
@@ -242,6 +247,40 @@ export function ChapterQuizModal({ book, chapter, onClose }: ChapterQuizModalPro
     setMatchAssignments({});
     setMatchEval(null);
     setShowProof(false);
+    setTutorLoading(false);
+    setTutorReply(null);
+  };
+
+  const handleAskTutor = async () => {
+    if (!activeQuestion || tutorLoading) return;
+    setTutorLoading(true);
+    try {
+      let attemptSummary = 'Completed question';
+      if (isSequenceQuestion(activeQuestion)) {
+        attemptSummary = `Ordered: ${interactive.sequenceItems.join(' -> ')}`;
+      } else if (isConceptMatchQuestion(activeQuestion)) {
+        attemptSummary = activeQuestion.pairs
+          .map((p, idx) => `${p.left} => ${activeQuestion.pairs[matchAssignments[idx] ?? 0]?.right ?? '?'}`)
+          .join('; ');
+      } else if (selectedOption !== null) {
+        attemptSummary = `Picked option "${activeQuestion.options[selectedOption] ?? ''}" (${
+          isCorrect ? 'Correct' : 'Incorrect'
+        })`;
+      }
+
+      const res = await askAiTutorFollowUp({
+        chapterTitle: chapter.title,
+        question: activeQuestion,
+        userAnswerSummary: attemptSummary,
+        config: player.generatorConfig,
+      });
+      setTutorReply({
+        explanation: res.explanation,
+        tier: res.engineUsed,
+      });
+    } finally {
+      setTutorLoading(false);
+    }
   };
 
   const handleNext = () => {
@@ -675,8 +714,8 @@ export function ChapterQuizModal({ book, chapter, onClose }: ChapterQuizModalPro
                   {coachReaction}
                 </p>
 
-                {activeQuestion.sourceExcerpt && (
-                  <div className="mt-3">
+                <div className="mt-3 flex flex-wrap items-center gap-2">
+                  {activeQuestion.sourceExcerpt && (
                     <button
                       type="button"
                       data-testid="toggle-passage-proof"
@@ -691,15 +730,42 @@ export function ChapterQuizModal({ book, chapter, onClose }: ChapterQuizModalPro
                         <ChevronDown className="h-3.5 w-3.5" />
                       )}
                     </button>
+                  )}
 
-                    {showProof && (
-                      <blockquote
-                        data-testid="passage-proof-content"
-                        className="mt-2 rounded-xl border border-amber-300/70 bg-amber-50/80 p-3 font-serif text-xs sm:text-sm italic text-stone-800"
-                      >
-                        “{activeQuestion.sourceExcerpt}”
-                      </blockquote>
+                  <button
+                    type="button"
+                    data-testid="ask-ai-tutor-btn"
+                    disabled={tutorLoading}
+                    onClick={() => void handleAskTutor()}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-amber-700/30 bg-amber-100/80 px-3 py-1 text-xs font-semibold text-amber-950 transition hover:bg-amber-200/80 disabled:opacity-50 cursor-pointer"
+                  >
+                    {tutorLoading ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <MessageCircle className="h-3.5 w-3.5" />
                     )}
+                    {tutorLoading ? 'Asking Tutor...' : 'Ask AI Tutor: Why is this right?'}
+                  </button>
+                </div>
+
+                {showProof && activeQuestion.sourceExcerpt && (
+                  <blockquote
+                    data-testid="passage-proof-content"
+                    className="mt-2 rounded-xl border border-amber-300/70 bg-amber-50/80 p-3 font-serif text-xs sm:text-sm italic text-stone-800"
+                  >
+                    “{activeQuestion.sourceExcerpt}”
+                  </blockquote>
+                )}
+
+                {tutorReply && (
+                  <div
+                    data-testid="ai-tutor-response"
+                    className="mt-2 rounded-xl border border-stone-300/80 bg-white/90 p-3 text-xs leading-relaxed text-stone-800"
+                  >
+                    <span className="block text-[10px] font-bold uppercase tracking-wider text-amber-800">
+                      AI Tutor Breakdown ({tutorReply.tier})
+                    </span>
+                    <p className="mt-1">{tutorReply.explanation}</p>
                   </div>
                 )}
               </div>

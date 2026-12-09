@@ -26,7 +26,12 @@ function makeBaseState(username = 'GrandmasterAtif'): PlayerState {
     readerPreferences: { fontSize: 'medium', paperTheme: 'sepia' },
     customBooks: [],
     customQuotes: [],
-    generatorConfig: { mode: 'offline', provider: 'gemini', apiKey: '' },
+    generatorConfig: {
+      mode: 'auto',
+      webLlmModel: 'Qwen2.5-1.5B-Instruct-q4f16_1-MLC',
+      geminiApiKey: '',
+      questionCount: 4,
+    },
     profile: createDefaultProfile(username),
   };
 }
