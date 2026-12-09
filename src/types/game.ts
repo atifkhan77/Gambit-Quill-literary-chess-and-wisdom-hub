@@ -1,0 +1,197 @@
+export interface QuizQuestion {
+  id: string;
+  question: string;
+  options: string[];
+  correctIndex: number;
+  explanation: string;
+}
+
+export interface Chapter {
+  id: string;
+  chapterNumber: number;
+  title: string;
+  content: string; // Paragraphs separated by double newlines; inline quotes wrapped in [[quote:ID|text]]
+  featuredQuoteIds: string[];
+  quiz: QuizQuestion[];
+  wordCount?: number;
+}
+
+export type BookSource = 'builtin' | 'custom';
+
+export interface Book {
+  id: string;
+  title: string;
+  author: string;
+  coverAccentColor: string;
+  genre: string;
+  description: string;
+  source?: BookSource;
+  ownerUserId?: string;
+  importedAt?: number;
+  chapters: Chapter[];
+}
+
+export interface Quote {
+  id: string;
+  bookId: string;
+  chapterId?: string;
+  ownerUserId?: string;
+  bookTitle: string;
+  author: string;
+  text: string;
+  tag: string; // e.g., "Strategy", "Philosophy", "Custom"
+  isUnlockedByDefault: boolean;
+  unlockHint: string;
+  unlockTrigger?: 'default' | 'inline' | 'quiz' | 'chess';
+  chessWinsRequired?: number;
+  isCustom?: boolean;
+}
+
+export interface BoardTheme {
+  id: string;
+  name: string;
+  description: string;
+  lightSquare: string;
+  darkSquare: string;
+  borderColor: string;
+  cost: number;
+}
+
+export interface GeneratorConfig {
+  mode: 'offline' | 'ai';
+  provider?: 'gemini' | 'openai';
+  apiKey?: string;
+}
+
+export interface OpeningLine {
+  name: string;
+  eco: string;
+  moves: string[]; // UCI moves from starting position, e.g. ["d2d4", "d7d5"]
+}
+
+export type PersonaDialogueTrigger =
+  | 'gameStart'
+  | 'playerCapture'
+  | 'aiCapture'
+  | 'playerCheck'
+  | 'aiCheck'
+  | 'playerBlunder'
+  | 'hintUsed'
+  | 'aiWin'
+  | 'playerWin';
+
+export interface LiteraryPersona {
+  id: string;
+  name: string;
+  title: string;
+  bookRef: string;
+  elo: number;
+  depth: number;
+  aggression: number; // 0.7 (solid/positional) to 1.4 (sharp/tactical)
+  unlockCost: number; // 0 for starter personas, Ink cost for bosses
+  rewardInk: number;
+  avatarAccent: string;
+  bio: string;
+  openings: OpeningLine[];
+  dialogue: Record<PersonaDialogueTrigger, string[]>;
+}
+
+export interface TacticsPuzzle {
+  id: string;
+  title: string;
+  theme: string;
+  fen: string;
+  solutionUci: string[]; // Sequence of UCI moves
+  rating: number;
+  rewardInk: number;
+  explanation: string;
+}
+
+export type AvatarId = 'quill' | 'knight' | 'owl' | 'crown' | 'lantern' | 'rook';
+
+export interface AuthUser {
+  id: string;
+  email: string;
+  username: string;
+  avatarId: AvatarId;
+  isGuest?: boolean;
+}
+
+export interface InkTransaction {
+  id: string;
+  timestamp: number;
+  amount: number; // +15, -10, etc.
+  reason: string;
+  matchId?: string;
+}
+
+export interface MultiplayerMatchRecord {
+  matchId: string;
+  playedAt: number;
+  opponentId: string;
+  opponentName: string;
+  playerColor: 'w' | 'b';
+  result: 'win' | 'loss' | 'draw';
+  reason: string;
+  inkEarned: number;
+  pgn: string;
+}
+
+export interface PlayerProfile {
+  playerId: string;
+  username: string;
+  avatarId: AvatarId;
+  bio: string;
+  createdAt: number;
+  updatedAt: number;
+  multiplayerStats: {
+    wins: number;
+    losses: number;
+    draws: number;
+    rating: number;
+  };
+  settledMatchIds: string[];
+  recentMatches: MultiplayerMatchRecord[]; // Capped at last 30 matches
+  inkLedger: InkTransaction[]; // Capped at last 50 transactions
+}
+
+export type AIDifficulty = 'novice' | 'tactician' | 'grandmaster';
+
+export type NavTab = 'sanctuary' | 'chess' | 'tactics' | 'library' | 'quotes';
+
+export type ReaderFontSize = 'small' | 'medium' | 'large';
+export type ReaderPaperTheme = 'light' | 'sepia' | 'dark';
+
+export interface PlayerState {
+  ink: number;
+  readChapters: string[];
+  masteredChapters: string[];
+  unlockedQuotes: string[];
+  favoriteQuotes: string[];
+  unlockedThemes: string[];
+  activeThemeId: string;
+  unlockedPersonaIds: string[];
+  activePersonaId: string;
+  solvedPuzzleIds: string[];
+  tacticsRating: number;
+  chessStats: {
+    wins: number;
+    losses: number;
+    draws: number;
+  };
+  readerPreferences: {
+    fontSize: ReaderFontSize;
+    paperTheme: ReaderPaperTheme;
+  };
+  customBooks: Book[];
+  customQuotes: Quote[];
+  generatorConfig: GeneratorConfig;
+  profile: PlayerProfile;
+}
+
+export interface ToastNotification {
+  id: string;
+  message: string;
+  inkDelta?: number;
+  variant: 'earn' | 'spend' | 'unlock' | 'info';
+}

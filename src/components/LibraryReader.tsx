@@ -1,0 +1,560 @@
+import {
+  ArrowLeft,
+  Award,
+  BookOpen,
+  BookPlus,
+  Check,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  GraduationCap,
+  Sparkles,
+  Trash2,
+  Type,
+} from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { useGame } from '../context/useGame';
+import type { ReaderFontSize, ReaderPaperTheme } from '../types/game';
+import { countWords, MIN_INK_WORD_COUNT } from '../utils/bookParser';
+import { BookImportModal } from './BookImportModal';
+import { ChapterQuizModal } from './ChapterQuizModal';
+
+const FONT_SIZE_CLASS: Record<ReaderFontSize, string> = {
+  small: 'text-[15px] leading-relaxed',
+  medium: 'text-[17px] leading-[1.8]',
+  large: 'text-[19px] leading-[1.85]',
+};
+
+const PAPER_THEME_STYLE: Record<
+  ReaderPaperTheme,
+  { container: string; muted: string; quoteLocked: string; quoteSaved: string; divider: string }
+> = {
+  light: {
+    container: 'bg-white text-stone-800 border-stone-200',
+    muted: 'text-stone-500',
+    quoteLocked: 'border-amber-500/60 bg-amber-50/80 text-stone-900 hover:bg-amber-100/90',
+    quoteSaved: 'border-emerald-500/50 bg-emerald-50/70 text-stone-800',
+    divider: 'border-stone-200',
+  },
+  sepia: {
+    container: 'bg-[#f8f0df] text-[#33271e] border-[#e2d3b8]',
+    muted: 'text-[#74604d]',
+    quoteLocked: 'border-amber-700/50 bg-[#efe2c6] text-[#2b2016] hover:bg-[#e9d7b1]',
+    quoteSaved: 'border-emerald-700/40 bg-[#e6ebd9] text-[#26311f]',
+    divider: 'border-[#dfd0b3]',
+  },
+  dark: {
+    container: 'bg-[#1f1c19] text-[#e7dfd3] border-[#38312b]',
+    muted: 'text-[#a39686]',
+    quoteLocked: 'border-amber-400/50 bg-[#2c251d] text-amber-100 hover:bg-[#382e23]',
+    quoteSaved: 'border-emerald-500/40 bg-[#1d2b22] text-emerald-100',
+    divider: 'border-[#38312b]',
+  },
+};
+
+export function LibraryReader() {
+  const {
+    player,
+    allBooks,
+    selectedBookId,
+    selectedChapterId,
+    openBookChapter,
+    markChapterRead,
+    unlockQuote,
+    setReaderPreferences,
+    deleteCustomBook,
+  } = useGame();
+
+  // Toggle between Bookshelf overview and active Reader view
+  const [viewMode, setViewMode] = useState<'shelf' | 'reader'>('shelf');
+  const [quizOpen, setQuizOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+
+  const activeBook = useMemo(
+    () => allBooks.find((b) => b.id === selectedBookId) ?? allBooks[0],
+    [allBooks, selectedBookId]
+  );
+
+  const activeChapterIndex = useMemo(() => {
+    const idx = activeBook.chapters.findIndex((c) => c.id === selectedChapterId);
+    return idx >= 0 ? idx : 0;
+  }, [activeBook, selectedChapterId]);
+
+  const activeChapter = activeBook.chapters[activeChapterIndex];
+
+  const isChapterRead = player.readChapters.includes(activeChapter.id);
+  const isChapterMastered = player.masteredChapters.includes(activeChapter.id);
+  const activeChapterWords = activeChapter.wordCount ?? countWords(activeChapter.content);
+  const isShortExcerpt = activeChapterWords < MIN_INK_WORD_COUNT;
+  const paper = PAPER_THEME_STYLE[player.readerPreferences.paperTheme];
+
+  const handleOpenBook = (bookId: string, chapterId?: string) => {
+    openBookChapter(bookId, chapterId);
+    setViewMode('reader');
+  };
+
+  // Render chapter paragraphs with inline [[quote:id|text]] blocks
+  const renderedParagraphs = useMemo(() => {
+    const paragraphs = activeChapter.content.split(/\n\s*\n/);
+    return paragraphs.map((para, idx) => {
+      const match = para.trim().match(/^\[\[quote:([^|\]]+)\|(.+)\]\]$/);
+      if (match) {
+        const [, quoteId, quoteText] = match;
+        const isUnlocked = player.unlockedQuotes.includes(quoteId);
+        return (
+          <button
+            key={idx}
+            type="button"
+            onClick={() => unlockQuote(quoteId, 'Passage collected into your Quote Vault!')}
+            className={`my-6 block w-full rounded-2xl border-l-4 px-5 py-4 text-left transition cursor-pointer ${
+              isUnlocked ? paper.quoteSaved : paper.quoteLocked
+            }`}
+          >
+            <div className="mb-1.5 flex items-center justify-between gap-2 text-xs font-sans font-semibold uppercase tracking-wider">
+              <span className="inline-flex items-center gap-1.5">
+                <Sparkles className="h-3.5 w-3.5 text-amber-600" />
+                {isUnlocked ? 'Collected Passage' : 'Highlighted Passage — Click to Collect'}
+              </span>
+              {isUnlocked && (
+                <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-300">
+                  <Check className="h-3.5 w-3.5" /> Saved
+                </span>
+              )}
+            </div>
+            <p className="font-serif italic leading-relaxed">“{quoteText}”</p>
+          </button>
+        );
+      }
+
+      return (
+        <p key={idx} className="mb-5 font-serif">
+          {para}
+        </p>
+      );
+    });
+  }, [activeChapter.content, paper.quoteLocked, paper.quoteSaved, player.unlockedQuotes, unlockQuote]);
+
+  if (viewMode === 'shelf') {
+    return (
+      <div className="mx-auto max-w-7xl space-y-8 px-4 py-8 sm:px-6">
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <span className="text-xs font-semibold uppercase tracking-widest text-amber-800">
+              The Grand Archive
+            </span>
+            <h1 className="mt-1 font-display text-3xl font-bold text-stone-900">
+              Library &amp; Book Reader
+            </h1>
+            <p className="mt-1 font-serif text-base text-stone-600">
+              Choose a volume to study. Earn +10 Ink for every chapter read and +25 Ink for
+              mastering its quiz.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => setImportOpen(true)}
+              className="inline-flex items-center gap-2 rounded-xl bg-amber-800 px-4 py-2.5 text-sm font-semibold text-white hover:bg-amber-900 shadow-xs cursor-pointer"
+            >
+              <BookPlus className="h-4 w-4" />
+              + Import Book
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('reader')}
+              className="inline-flex items-center gap-2 rounded-xl bg-stone-900 px-4 py-2.5 text-sm font-semibold text-amber-50 hover:bg-stone-800 cursor-pointer"
+            >
+              <BookOpen className="h-4 w-4" />
+              Resume Current Chapter
+            </button>
+          </div>
+        </div>
+
+        {/* Books Grid */}
+        <div className="grid gap-6 md:grid-cols-3">
+          {allBooks.map((book) => {
+            const readCount = book.chapters.filter((c) =>
+              player.readChapters.includes(c.id)
+            ).length;
+            const masteredCount = book.chapters.filter((c) =>
+              player.masteredChapters.includes(c.id)
+            ).length;
+            const total = book.chapters.length;
+            const masteryPercent = Math.round((masteredCount / total) * 100);
+
+            // Find next unfinished chapter for smart resume
+            const nextChapter =
+              book.chapters.find((c) => !player.masteredChapters.includes(c.id)) ??
+              book.chapters[0];
+
+            return (
+              <div
+                key={book.id}
+                className="flex flex-col justify-between overflow-hidden rounded-3xl border border-amber-900/15 bg-white shadow-sm transition hover:shadow-md"
+              >
+                <div>
+                  {/* Cover Spine Banner */}
+                  <div
+                    className="relative px-6 py-6 text-white"
+                    style={{ backgroundColor: book.coverAccentColor }}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-block rounded-full bg-white/15 px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wider">
+                        {book.genre}
+                      </span>
+                      {book.source === 'custom' && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-amber-300/25 border border-amber-200/40 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-100">
+                          Custom
+                        </span>
+                      )}
+                    </div>
+                    <h2 className="mt-3 font-display text-2xl font-bold leading-snug">
+                      {book.title}
+                    </h2>
+                    <p className="mt-1 text-sm text-white/80">by {book.author}</p>
+                  </div>
+
+                  <div className="p-6">
+                    <p className="font-serif text-sm leading-relaxed text-stone-600">
+                      {book.description}
+                    </p>
+
+                    {/* Progress Bars */}
+                    <div className="mt-5 space-y-2">
+                      <div className="flex items-center justify-between text-xs font-semibold">
+                        <span className="text-stone-700">
+                          {masteredCount}/{total} Chapters Mastered
+                        </span>
+                        <span className="text-stone-500">{readCount}/{total} Read</span>
+                      </div>
+                      <div className="h-2 w-full overflow-hidden rounded-full bg-stone-100">
+                        <div
+                          className="h-full rounded-full bg-emerald-600 transition-all"
+                          style={{ width: `${masteryPercent}%` }}
+                        />
+                      </div>
+                    </div>
+
+                    {/* Chapter Quick Links */}
+                    <div className="mt-5 space-y-1.5">
+                      {book.chapters.map((ch) => {
+                        const chRead = player.readChapters.includes(ch.id);
+                        const chMastered = player.masteredChapters.includes(ch.id);
+                        return (
+                          <button
+                            key={ch.id}
+                            type="button"
+                            onClick={() => handleOpenBook(book.id, ch.id)}
+                            className="flex w-full items-center justify-between rounded-xl border border-stone-100 bg-stone-50/70 px-3 py-2 text-left text-xs transition hover:border-amber-300 hover:bg-amber-50/60 cursor-pointer"
+                          >
+                            <span className="truncate font-medium text-stone-800">
+                              {ch.chapterNumber}. {ch.title}
+                            </span>
+                            <span className="ml-2 shrink-0">
+                              {chMastered ? (
+                                <Award className="h-4 w-4 text-emerald-600" aria-label="Mastered" />
+                              ) : chRead ? (
+                                <CheckCircle2
+                                  className="h-4 w-4 text-amber-600"
+                                  aria-label="Read"
+                                />
+                              ) : (
+                                <ChevronRight className="h-4 w-4 text-stone-400" />
+                              )}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="border-t border-stone-100 p-5 pt-4 space-y-2">
+                  <button
+                    type="button"
+                    onClick={() => handleOpenBook(book.id, nextChapter.id)}
+                    className="w-full rounded-xl bg-stone-900 px-4 py-2.5 text-sm font-semibold text-amber-50 transition hover:bg-stone-800 cursor-pointer"
+                  >
+                    {masteredCount === total
+                      ? 'Revisit Book'
+                      : readCount === 0
+                      ? 'Start Chapter 1'
+                      : `Continue Chapter ${nextChapter.chapterNumber}`}
+                  </button>
+
+                  {book.source === 'custom' && (
+                    <div>
+                      {confirmDeleteId === book.id ? (
+                        <div className="flex items-center justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs">
+                          <span className="font-semibold text-rose-900">Delete book?</span>
+                          <div className="flex gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                deleteCustomBook(book.id);
+                                setConfirmDeleteId(null);
+                              }}
+                              className="rounded-lg bg-rose-700 px-2.5 py-1 font-semibold text-white hover:bg-rose-800 cursor-pointer"
+                            >
+                              Delete
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteId(null)}
+                              className="rounded-lg px-2 py-1 font-medium text-stone-600 hover:bg-white cursor-pointer"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(book.id)}
+                          className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-stone-200 px-3 py-1.5 text-xs font-medium text-stone-500 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700 cursor-pointer"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          Remove Custom Book
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        {importOpen && (
+          <BookImportModal
+            onClose={() => setImportOpen(false)}
+            onImported={() => {
+              setImportOpen(false);
+              setViewMode('reader');
+            }}
+          />
+        )}
+      </div>
+    );
+  }
+
+  // Distraction-Free Reader View
+  return (
+    <div className="mx-auto max-w-5xl px-4 py-6 sm:px-6">
+      {/* Top Reader Toolbar */}
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-900/15 bg-white px-4 py-3 shadow-sm">
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={() => setViewMode('shelf')}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-stone-200 px-3 py-1.5 text-xs font-semibold text-stone-700 hover:bg-stone-50 cursor-pointer"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            Bookshelf
+          </button>
+          <div className="hidden sm:block">
+            <p className="text-xs font-semibold text-stone-500">{activeBook.title}</p>
+            <p className="text-xs text-stone-400">by {activeBook.author}</p>
+          </div>
+        </div>
+
+        {/* Typography & Paper Controls */}
+        <div className="flex flex-wrap items-center gap-3">
+          {/* Font Size */}
+          <div className="flex items-center gap-1 rounded-xl bg-stone-100 p-1">
+            <Type className="ml-1.5 h-3.5 w-3.5 text-stone-500" />
+            {(['small', 'medium', 'large'] as ReaderFontSize[]).map((size) => (
+              <button
+                key={size}
+                type="button"
+                onClick={() => setReaderPreferences({ fontSize: size })}
+                className={`rounded-lg px-2.5 py-1 text-xs font-semibold capitalize transition cursor-pointer ${
+                  player.readerPreferences.fontSize === size
+                    ? 'bg-white text-stone-900 shadow-xs'
+                    : 'text-stone-600 hover:text-stone-900'
+                }`}
+              >
+                {size}
+              </button>
+            ))}
+          </div>
+
+          {/* Paper Theme */}
+          <div className="flex items-center gap-1 rounded-xl bg-stone-100 p-1">
+            {(['light', 'sepia', 'dark'] as ReaderPaperTheme[]).map((theme) => (
+              <button
+                key={theme}
+                type="button"
+                onClick={() => setReaderPreferences({ paperTheme: theme })}
+                className={`rounded-lg px-2.5 py-1 text-xs font-semibold capitalize transition cursor-pointer ${
+                  player.readerPreferences.paperTheme === theme
+                    ? 'bg-stone-900 text-amber-50'
+                    : 'text-stone-600 hover:text-stone-900'
+                }`}
+              >
+                {theme}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* Chapter Selector Strip */}
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap gap-2">
+          {activeBook.chapters.map((ch) => {
+            const isCurrent = ch.id === activeChapter.id;
+            const chMastered = player.masteredChapters.includes(ch.id);
+            const chRead = player.readChapters.includes(ch.id);
+            return (
+              <button
+                key={ch.id}
+                type="button"
+                onClick={() => openBookChapter(activeBook.id, ch.id)}
+                className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                  isCurrent
+                    ? 'border-stone-900 bg-stone-900 text-amber-50'
+                    : 'border-stone-200 bg-white text-stone-700 hover:bg-stone-50'
+                }`}
+              >
+                <span>Ch. {ch.chapterNumber}</span>
+                {chMastered ? (
+                  <Award className="h-3.5 w-3.5 text-emerald-400" />
+                ) : chRead ? (
+                  <Check className="h-3.5 w-3.5 text-amber-500" />
+                ) : null}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            disabled={activeChapterIndex === 0}
+            onClick={() =>
+              openBookChapter(activeBook.id, activeBook.chapters[activeChapterIndex - 1].id)
+            }
+            className="inline-flex items-center gap-1 rounded-xl border border-stone-200 bg-white px-3 py-1.5 text-xs font-semibold text-stone-700 hover:bg-stone-50 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+          >
+            <ChevronLeft className="h-3.5 w-3.5" />
+            Prev
+          </button>
+          <button
+            type="button"
+            disabled={activeChapterIndex >= activeBook.chapters.length - 1}
+            onClick={() =>
+              openBookChapter(activeBook.id, activeBook.chapters[activeChapterIndex + 1].id)
+            }
+            className="inline-flex items-center gap-1 rounded-xl border border-stone-200 bg-white px-3 py-1.5 text-xs font-semibold text-stone-700 hover:bg-stone-50 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+          >
+            Next
+            <ChevronRight className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      </div>
+
+      {/* Book Page Surface */}
+      <article
+        className={`rounded-3xl border p-6 shadow-md transition-colors sm:p-10 md:p-12 ${paper.container}`}
+      >
+        <header className={`border-b pb-6 ${paper.divider}`}>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className={`text-xs font-semibold uppercase tracking-widest ${paper.muted}`}>
+              {activeBook.title} — Chapter {activeChapter.chapterNumber}
+            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              {isShortExcerpt && (
+                <span className="rounded-full bg-amber-500/15 px-2.5 py-0.5 text-xs font-semibold text-amber-700">
+                  Short Excerpt (&lt;150 words) — Practice Mode
+                </span>
+              )}
+              {isChapterRead && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/20 px-2.5 py-0.5 text-xs font-semibold text-amber-700">
+                  <Check className="h-3 w-3" /> Read
+                </span>
+              )}
+              {isChapterMastered && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/20 px-2.5 py-0.5 text-xs font-semibold text-emerald-700">
+                  <Award className="h-3 w-3" /> Mastered
+                </span>
+              )}
+            </div>
+          </div>
+          <h1 className="mt-2 font-display text-2xl font-bold sm:text-3xl">
+            {activeChapter.title}
+          </h1>
+        </header>
+
+        <div className={`mt-7 max-w-none ${FONT_SIZE_CLASS[player.readerPreferences.fontSize]}`}>
+          {renderedParagraphs}
+        </div>
+
+        {/* End-of-Chapter Action Bar */}
+        <footer
+          className={`mt-10 flex flex-col gap-3 border-t pt-6 sm:flex-row sm:items-center sm:justify-between ${paper.divider}`}
+        >
+          <div className="flex flex-wrap gap-3">
+            <button
+              type="button"
+              disabled={isChapterRead}
+              onClick={() => markChapterRead(activeChapter.id)}
+              className={`inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-semibold transition cursor-pointer disabled:cursor-default ${
+                isChapterRead
+                  ? 'bg-emerald-600/15 text-emerald-700 border border-emerald-500/30'
+                  : 'bg-amber-700 text-white hover:bg-amber-800 shadow-sm'
+              }`}
+            >
+              {isChapterRead ? (
+                <>
+                  <CheckCircle2 className="h-4 w-4" />
+                  {isShortExcerpt ? 'Excerpt Completed (Practice)' : 'Chapter Read (+10 Ink Claimed)'}
+                </>
+              ) : (
+                <>
+                  <Sparkles className="h-4 w-4" />
+                  {isShortExcerpt ? 'Mark as Read (Practice • 0 Ink)' : 'Mark as Read (+10 Ink)'}
+                </>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setQuizOpen(true)}
+              className="inline-flex items-center gap-2 rounded-xl bg-stone-900 px-5 py-2.5 text-sm font-semibold text-amber-50 transition hover:bg-stone-800 shadow-sm cursor-pointer"
+            >
+              <GraduationCap className="h-4 w-4" />
+              {isChapterMastered
+                ? 'Retake Quiz (Mastered)'
+                : isShortExcerpt
+                ? 'Take Practice Quiz (0 Ink)'
+                : 'Take Chapter Quiz (+25 Ink)'}
+            </button>
+          </div>
+
+          {activeChapterIndex < activeBook.chapters.length - 1 && (
+            <button
+              type="button"
+              onClick={() =>
+                openBookChapter(activeBook.id, activeBook.chapters[activeChapterIndex + 1].id)
+              }
+              className={`inline-flex items-center gap-1.5 text-sm font-semibold hover:underline cursor-pointer ${paper.muted}`}
+            >
+              <span>Next: {activeBook.chapters[activeChapterIndex + 1].title}</span>
+              <ChevronRight className="h-4 w-4" />
+            </button>
+          )}
+        </footer>
+      </article>
+
+      {quizOpen && (
+        <ChapterQuizModal
+          book={activeBook}
+          chapter={activeChapter}
+          onClose={() => setQuizOpen(false)}
+        />
+      )}
+    </div>
+  );
+}

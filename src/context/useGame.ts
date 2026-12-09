@@ -1,0 +1,90 @@
+import { createContext, useContext } from 'react';
+import type {
+  AIDifficulty,
+  BoardTheme,
+  Book,
+  GeneratorConfig,
+  LiteraryPersona,
+  NavTab,
+  PlayerProfile,
+  PlayerState,
+  Quote,
+  ReaderFontSize,
+  ReaderPaperTheme,
+  ToastNotification,
+} from '../types/game';
+import type { PublicPlayerBadge } from '../types/multiplayer';
+import type { SettleMultiplayerParams } from '../utils/profileUtils';
+
+export interface GameContextValue {
+  player: PlayerState;
+  publicBadge: PublicPlayerBadge;
+  allBooks: Book[];
+  allQuotes: Quote[];
+  activeTab: NavTab;
+  setActiveTab: (tab: NavTab) => void;
+  selectedBookId: string | null;
+  selectedChapterId: string | null;
+  pendingJoinRoomCode: string;
+  clearPendingJoinRoomCode: () => void;
+  openBookChapter: (bookId: string, chapterId?: string) => void;
+  activeTheme: BoardTheme;
+  activePersona: LiteraryPersona;
+  profileModalOpen: boolean;
+  setProfileModalOpen: (open: boolean) => void;
+  hasLegacyGuestData: boolean;
+  importLegacyGuestData: () => Promise<void>;
+  toasts: ToastNotification[];
+  dismissToast: (id: string) => void;
+  pushToast: (message: string, variant?: ToastNotification['variant'], inkDelta?: number) => void;
+  markChapterRead: (chapterId: string) => boolean;
+  completeChapterQuiz: (
+    chapterId: string,
+    bookId: string,
+    scorePercent: number
+  ) => {
+    passed: boolean;
+    newlyMastered: boolean;
+    inkEarned: number;
+    unlockedQuoteId?: string;
+    isShortExcerpt?: boolean;
+  };
+  unlockQuote: (quoteId: string, customMessage?: string) => boolean;
+  toggleFavoriteQuote: (quoteId: string) => void;
+  spendInk: (amount: number, reason: string) => boolean;
+  unlockAndSelectTheme: (themeId: string) => boolean;
+  setActiveTheme: (themeId: string) => void;
+  unlockAndSelectPersona: (personaId: string) => boolean;
+  recordChessResult: (
+    outcome: 'win' | 'loss' | 'draw',
+    mode: 'ai' | 'pass-and-play',
+    personaOrDiff?: string | AIDifficulty
+  ) => { inkEarned: number; unlockedQuoteIds: string[] };
+  settleMultiplayerMatch: (params: SettleMultiplayerParams) => number;
+  recordPuzzleSolved: (
+    puzzleId: string,
+    rewardInk: number,
+    ratingGain?: number
+  ) => { newlySolved: boolean; inkEarned: number };
+  setReaderPreferences: (
+    prefs: Partial<{ fontSize: ReaderFontSize; paperTheme: ReaderPaperTheme }>
+  ) => void;
+  updateProfile: (
+    patch: Partial<Pick<PlayerProfile, 'username' | 'bio' | 'avatarId'>>
+  ) => void;
+  restoreProfileBackup: (rawJson: string) => boolean;
+  importCustomBook: (book: Book, quotes: Quote[]) => Promise<boolean>;
+  deleteCustomBook: (bookId: string) => void;
+  updateGeneratorConfig: (config: GeneratorConfig) => void;
+  resetAllProgress: () => void;
+}
+
+export const GameContext = createContext<GameContextValue | null>(null);
+
+export function useGame() {
+  const ctx = useContext(GameContext);
+  if (!ctx) {
+    throw new Error('useGame must be used inside a GameProvider');
+  }
+  return ctx;
+}
