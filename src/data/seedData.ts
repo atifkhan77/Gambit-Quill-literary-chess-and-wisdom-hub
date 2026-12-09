@@ -277,46 +277,82 @@ Instead, quiet strategy invites every piece into the conversation. Knights leap 
         quiz: [
           {
             id: 'sq-1-1',
-            question: 'Which four squares represent the primary center of the chessboard?',
-            options: ['c3, c6, f3, f6', 'd4, d5, e4, e5', 'a1, a8, h1, h8', 'd3, e3, d6, e6'],
+            type: 'scenario',
+            cognitiveLevel: 'Application',
+            scenarioContext:
+              'On move 4, your opponent pushes a rook pawn to h4 hoping to launch an early flank attack. Your knights are still on b1 and g1, and your king sits in the center.',
+            prompt:
+              'Applying Marcus Vance’s central architecture principle, what is the soundest strategic response?',
+            options: [
+              'Send your own knight immediately to g5 to punish their edge move before developing bishops.',
+              'Stake a claim in d4/e4 and mobilize minor pieces toward central outposts so your army supports each other.',
+              'Mirror their flank pawn with a4 to prevent them from gaining edge space.',
+              'Shuffle your queen out to h5 to challenge their rook pawn directly.',
+            ],
             correctIndex: 1,
-            explanation: 'The chapter identifies d4, d5, e4, and e5 as the four central squares holding the gravity of the board.',
+            explanation:
+              'Controlling d4, d5, e4, and e5 shortens lines of communication between your forces while an uncoordinated flank raid wastes precious tempo.',
+            sourceExcerpt:
+              'When you place pawns and minor pieces where they watch the middle, you do not merely claim territory—you shorten the roads between your own forces while lengthening the journeys of your opponent.',
           },
           {
             id: 'sq-1-2',
-            question: 'How many squares can a knight reach from the center compared to the rim?',
+            type: 'conceptual_mcq',
+            cognitiveLevel: 'Analysis',
+            prompt:
+              'Why does Marcus Vance compare a premature single-piece raid to shouting a conclusion before stating a premise?',
             options: [
-              'Up to eight from the center versus at most four on the edge',
-              'Six from the center versus two on the edge',
-              'Ten from the center versus six on the edge',
-              'A knight always controls the same number of squares',
+              'Because the knight loses its ability to reach eight squares once it enters the center.',
+              'Because attacking without backup forces you to retreat when a modest pawn challenges you, losing irrecoverable tempo.',
+              'Because castling becomes illegal if a knight crosses the fourth rank early.',
+              'Because rooks can only become active after the queens are traded.',
             ],
-            correctIndex: 0,
-            explanation: 'Near the rim a knight touches at most four squares, whereas in the center its reach doubles to eight.',
+            correctIndex: 1,
+            explanation:
+              'An isolated piece lacks supporting premises; when chased back by an inexpensive pawn push, the attacker forfeits the initiative and development time.',
+            sourceExcerpt:
+              'Such premature raids resemble a speaker who shouts a conclusion before laying down a single premise. When the solitary attacker is pushed back by a modest pawn, the lost tempo cannot be bought back.',
           },
           {
             id: 'sq-1-3',
-            question: 'What mistake do eager novices often make in the opening?',
-            options: [
-              'Castling too early',
-              'Launching premature raids with one piece before developing the rest',
-              'Trading queens on move ten',
-              'Protecting their central pawns',
+            type: 'sequence_order',
+            cognitiveLevel: 'Analysis',
+            prompt:
+              'Order the three phases of opening harmony described in the chapter from foundation to strike:',
+            items: [
+              'Claim central squares (d4, d5, e4, e5) with pawns and minor pieces',
+              'Open bishop diagonals and shelter the king behind pawns via castling',
+              'Coordinate the full army in chorus before launching tactical blows',
             ],
-            correctIndex: 1,
-            explanation: 'Vance warns against sending a single piece across enemy lines while knights, bishops, and rooks remain undeveloped.',
+            explanation:
+              'Quiet strategy moves deliberately: first establish central influence, then finish development and king safety, and only then seek tactical strikes.',
+            sourceExcerpt:
+              'Only when your army speaks in chorus should you search for tactical blows. Harmony precedes brilliance; preparation invites luck.',
           },
           {
             id: 'sq-1-4',
-            question: 'What dual purpose does castling serve according to the chapter?',
-            options: [
-              'It wins a pawn immediately',
-              'It brings the king to shelter and helps connect/activate the rooks',
-              'It forces a queen exchange',
-              'It locks the center permanently',
+            type: 'concept_match',
+            cognitiveLevel: 'Comprehension',
+            prompt:
+              'Match each strategic element from the chapter with the concrete board advantage it provides:',
+            pairs: [
+              {
+                left: 'Central Knight Outpost',
+                right: 'Doubles reach from four edge squares to eight',
+              },
+              {
+                left: 'Castling Early',
+                right: 'Tucks the king behind pawns while uniting rooks',
+              },
+              {
+                left: 'Premature Solitary Raid',
+                right: 'Surrenders tempo when repelled by a humble pawn',
+              },
             ],
-            correctIndex: 1,
-            explanation: 'Castling tucks the king behind a pawn shelter while bringing the rooks into play as part of harmonious development.',
+            explanation:
+              'Central pieces maximize mobility, castling solves both safety and rook activation, and lone raids lose time to simple pawn pushes.',
+            sourceExcerpt:
+              'From the edge, it touches at most four squares; placed near the center, its reach doubles to eight.',
           },
         ],
       },
@@ -337,51 +373,66 @@ Quiet strategy does not mean passive waiting. Sometimes the deepest move in a po
         quiz: [
           {
             id: 'sq-2-1',
-            question: 'Why does Marcus Vance call every pawn move an "architectural commitment"?',
+            type: 'scenario',
+            cognitiveLevel: 'Application',
+            scenarioContext:
+              'Your opponent places a bishop on g4 pinning your knight. A teammate urges you to push h3 and g4 immediately to drive the bishop away from your castled kingside.',
+            prompt:
+              'Applying Marcus Vance’s warning about irreversible pawns, how should you evaluate pushing both flank pawns?',
             options: [
-              'Pawns are worth more points than rooks',
-              'Pawns can never move backward, permanently changing square control',
-              'Pawns can promote on the fourth rank',
-              'Pawns block bishops from moving sideways',
+              'Push both immediately, because gaining space on the kingside always outweighs king shelter.',
+              'Audit what old light or dark squares you abandon around your king—once pushed, those holes stay open forever.',
+              'Ignore square weaknesses because pawns can retreat once the bishop leaves.',
+              'Trade your queen first so enemy bishops can never target the kingside.',
             ],
             correctIndex: 1,
-            explanation: 'Unlike other pieces, pawns have no reverse gear; squares they leave behind remain permanently altered.',
+            explanation:
+              'Pawns possess no reverse gear; chasing a harmless bishop with flank pawns often creates permanent structural wounds around your castled king.',
+            sourceExcerpt:
+              'Advancing a flank pawn to chase away a harmless bishop might feel assertive, yet it can weaken the dark or light squares around your castled king forever.',
           },
           {
             id: 'sq-2-2',
-            question: 'What two questions should you ask before pushing a pawn?',
+            type: 'conceptual_mcq',
+            cognitiveLevel: 'Analysis',
+            prompt:
+              'How does the chapter distinguish quiet prophylactic strategy from passive waiting?',
             options: [
-              'Can it capture a queen, and can it check the king?',
-              'What new square does it guard, and what old square does it abandon?',
-              'How fast can it promote, and is the clock ticking?',
-              'Is it a white square or a dark square?',
+              'Prophylaxis retreats every piece behind the second rank until the opponent resigns.',
+              'Prophylaxis takes deliberate preventive steps—like nudging a king off a risky diagonal—so your camp holds firm when tactics erupt.',
+              'Passive waiting builds an unstoppable flank pawn storm on move three.',
+              'Prophylaxis means moving the same knight twice in the opening to confuse your rival.',
             ],
             correctIndex: 1,
-            explanation: 'The text recommends asking what new square the pawn guards and what old square it leaves undefended.',
+            explanation:
+              'Quiet prophylaxis anticipates the storm in advance by fortifying weak squares or repositioning a rook before conflict begins.',
+            sourceExcerpt:
+              'Sometimes the deepest move in a position is a calm prophylactic step—sliding a king one square off a dangerous diagonal or tucking a rook behind a future break—so that when the storm finally arrives, your house already stands upon stone.',
           },
           {
             id: 'sq-2-3',
-            question: 'What does it mean to "gain a tempo"?',
-            options: [
-              'Playing faster on the clock than your opponent',
-              'Improving your position while creating a threat that forces a response',
-              'Sacrificing a rook for two pawns',
-              'Moving the same knight three times in a row',
+            type: 'concept_match',
+            cognitiveLevel: 'Comprehension',
+            prompt:
+              'Pair each pawn or time concept from Chapter 2 with its true consequence on the board:',
+            pairs: [
+              {
+                left: 'Irreversible Pawn Advance',
+                right: 'Creates a permanent outpost or doorway behind itself',
+              },
+              {
+                left: 'Developing with a Threat',
+                right: 'Wins a tempo by forcing your rival onto your rhythm',
+              },
+              {
+                left: 'Moving the Same Piece Twice Early',
+                right: 'Grants your adversary a free turn to weave their plans',
+              },
             ],
-            correctIndex: 1,
-            explanation: 'Gaining a tempo means advancing your own plan while posing a threat that compels the opponent to respond.',
-          },
-          {
-            id: 'sq-2-4',
-            question: 'What is an example of a "prophylactic step" mentioned in the chapter?',
-            options: [
-              'Sliding a king off a dangerous diagonal before a storm arrives',
-              'Giving away a queen for shock value',
-              'Pushing all flank pawns forward simultaneously',
-              'Refusing to castle for the entire game',
-            ],
-            correctIndex: 0,
-            explanation: 'Prophylaxis anticipates threats early—such as stepping a king off an exposed diagonal before tactics erupt.',
+            explanation:
+              'Every pawn push is permanent, active threats seize tempo, and aimless second moves donate initiative.',
+            sourceExcerpt:
+              'When you develop a piece while simultaneously threatening an enemy target, you gain a tempo, compelling your opponent to answer your rhythm rather than compose their own.',
           },
         ],
       },
@@ -400,39 +451,57 @@ Finally, the endgame rewards the art of opposition and Zugzwang: positions where
         quiz: [
           {
             id: 'sq-3-1',
-            question: 'How does the king’s role change in the endgame?',
+            type: 'scenario',
+            cognitiveLevel: 'Application',
+            scenarioContext:
+              'The queens and knights have been traded off, leaving each side with a rook and a passed pawn on the a-file. Your rook currently sits on a7 directly in front of your passed pawn on a6.',
+            prompt:
+              'Based on Vance’s endgame principles, why should you reposition your rook behind the passed pawn?',
             options: [
-              'It must remain tucked in the corner forever',
-              'It becomes an active fighting piece that marches toward the center',
-              'It gains the ability to move like a knight',
-              'It can no longer capture pawns',
+              'Placing the rook in front keeps your king safely tucked on g1.',
+              'Standing in front blocks your own promotion square, whereas sitting behind pushes the pawn forward like wind behind a sail.',
+              'Rooks lose value if they move past the sixth rank.',
+              'Moving behind the pawn forces an automatic Zugzwang.',
             ],
             correctIndex: 1,
-            explanation: 'Once heavy attackers leave the board, an active king helps escort passed pawns and attack weak targets.',
+            explanation:
+              'A rook behind a passed pawn gains scope as the pawn advances, whereas a rook in front runs out of space and blocks the queening square.',
+            sourceExcerpt:
+              'A rook belongs behind a passed pawn, pushing it forward like wind behind a sail, rather than standing awkwardly in front of it where its own advance blocks the promotion square.',
           },
           {
             id: 'sq-3-2',
-            question: 'Where does a rook ideally belong relative to a passed pawn?',
+            type: 'conceptual_mcq',
+            cognitiveLevel: 'Analysis',
+            prompt:
+              'Why does keeping the king sheltered in a corner shift from wise prudence in the middlegame to a costly error in the endgame?',
             options: [
-              'Directly in front of the pawn on the promotion square',
-              'Behind the passed pawn to support its advance',
-              'As far away on the opposite edge as possible',
-              'Pinned to its own king',
+              'Because pawns promote faster when a king stays on the back rank.',
+              'Because once heavy attackers vanish, checkmate danger subsides and the monarch must march centrally to escort pawns and raid weak chains.',
+              'Because the king gains knight movement in the endgame.',
+              'Because keeping a king in the corner triggers stalemate automatically.',
             ],
             correctIndex: 1,
-            explanation: 'Placing the rook behind the passed pawn pushes it forward without blocking its path to promotion.',
+            explanation:
+              'Without queens and heavy batteries stalking the king, passivity wastes your strongest endgame escort and cedes the center to the rival monarch.',
+            sourceExcerpt:
+              'Yet once heavy attackers leave the field, hiding the king in a corner becomes a costly error. A passive king watches helplessly while its opponent’s monarch marches boldly to the center.',
           },
           {
             id: 'sq-3-3',
-            question: 'What is "Zugzwang" as described in the chapter?',
-            options: [
-              'A double check from a knight and bishop',
-              'A situation where having to move is a disadvantage',
-              'A rule allowing two pawns to move at once',
-              'An opening trap against the Sicilian Defense',
+            type: 'sequence_order',
+            cognitiveLevel: 'Analysis',
+            prompt:
+              'Arrange the endgame transition sequence from queen trade to Zugzwang mastery:',
+            items: [
+              'Heavy attackers leave the board, removing immediate mating threats',
+              'Activate the king toward the center and post rooks behind passed pawns',
+              'Use spare pawn tempi and opposition to force the rival king aside in Zugzwang',
             ],
-            correctIndex: 1,
-            explanation: 'Zugzwang describes positions where the obligation to make a legal move worsens your position.',
+            explanation:
+              'Endgame play flows from reduced tactical danger, to king and rook activation, to decisive tempo and opposition battles.',
+            sourceExcerpt:
+              'When neither side wants to yield ground, the player who preserves a spare pawn tempo forces the rival king to step aside.',
           },
         ],
       },
@@ -464,39 +533,66 @@ Whenever a mistake occurs, practice the discipline of the reset. Sit back for fi
         quiz: [
           {
             id: 'st-1-1',
-            question: 'According to Elena Aurelia, what separates a blunder from prolonged suffering?',
+            type: 'scenario',
+            cognitiveLevel: 'Application',
+            scenarioContext:
+              'Midway through an intense match—or a high-stakes presentation—you realize you overlooked a simple detail and lost an advantage. Adrenaline urges you to immediately force a risky counter-gambit.',
+            prompt:
+              'Applying Elena Aurelia’s "discipline of the reset," what should your very first step be?',
             options: [
-              'The blunder is in the past, whereas agitation is a fresh move you keep choosing',
-              'Blunders only happen to beginners',
-              'Suffering helps you calculate deeper variations',
-              'Nothing; every mistake deserves hours of regret',
+              'Push flank pawns recklessly to prove you are still dangerous.',
+              'Pause five steady seconds, detach from your wounded pride, and evaluate the exact position like a fresh puzzle.',
+              'Replay the mistake in your head until you memorize never to blink again.',
+              'Resign at once so you do not have to endure a difficult defense.',
             ],
-            correctIndex: 0,
-            explanation: 'She distinguishes the one-second past error from the ongoing agitation we inflict on ourselves afterward.',
+            correctIndex: 1,
+            explanation:
+              'Stepping back for five seconds separates the past blunder from present clarity, revealing quiet counterplay invisible to anger.',
+            sourceExcerpt:
+              'Look at the board not as the wounded victim of your earlier self, but as a fresh visitor encountering a fascinating puzzle for the first time.',
           },
           {
             id: 'st-1-2',
-            question: 'Why is anger called "the poorest tactician in the room"?',
+            type: 'conceptual_mcq',
+            cognitiveLevel: 'Analysis',
+            prompt:
+              'Why does Elena Aurelia argue that a one-second blunder causes suffering that lasts all night?',
             options: [
-              'It makes you resign too early every time',
-              'It narrows vision and invites reckless attacks blind to real counterplay',
-              'It violates tournament etiquette rules',
-              'It forces you to play too slowly',
+              'Because the rating penalty takes hours to recover mathematically.',
+              'Because while the mistake belongs irreversibly to the past, ongoing agitation is a fresh self-inflicted move we keep replaying.',
+              'Because losing a rook makes every subsequent game statistically unwinnable.',
+              'Because teammates never forgive careless oversights.',
             ],
             correctIndex: 1,
-            explanation: 'Anger narrows focus to reckless revenge and blinds the player to calm defensive or counterattacking resources.',
+            explanation:
+              'Aurelia separates the fixed historical error from our repeated present choice to stay agitated.',
+            sourceExcerpt:
+              'The blunder belongs to the past, carved into notation that no amount of regret can rewrite. The agitation, however, is a fresh move you keep playing against yourself over and over.',
           },
           {
             id: 'st-1-3',
-            question: 'What mental exercise does the letter recommend immediately after a mistake?',
-            options: [
-              'Flip the board and start a new match immediately',
-              'View the board like a fresh visitor seeing a puzzle for the first time',
-              'Blame the lighting in the room',
-              'Memorize twenty moves of opening theory',
+            type: 'concept_match',
+            cognitiveLevel: 'Comprehension',
+            prompt:
+              'Match each emotional reaction or Stoic practice with its effect on tactical vision:',
+            pairs: [
+              {
+                left: 'Anger & Revenge',
+                right: 'Narrows sight to wishful thinking and blinds counterplay',
+              },
+              {
+                left: 'Five-Second Reset',
+                right: 'Transforms a setback into an objective puzzle from move N',
+              },
+              {
+                left: 'Obsessive Regret',
+                right: 'Compounds a one-second error across the next three games',
+              },
             ],
-            correctIndex: 1,
-            explanation: 'Aurelia advises sitting back and viewing the current position as a fresh puzzle to find the best move from here.',
+            explanation:
+              'Revenge narrows vision, regret spills over into future games, while an objective reset unlocks resourceful saves.',
+            sourceExcerpt:
+              'Yet anger is the poorest tactician in the room. It narrows your vision until you see only what you wish were true, blind to the quiet counterplay still resting right before your eyes.',
           },
         ],
       },
@@ -515,39 +611,57 @@ Guard your attention as a rare inkwell. Every anxious glance at the clock spills
         quiz: [
           {
             id: 'st-2-1',
-            question: 'What illusion does the ticking clock create according to Chapter 2?',
+            type: 'scenario',
+            cognitiveLevel: 'Application',
+            scenarioContext:
+              'With two minutes left on your clock—or a flood of urgent messages in your inbox—you feel tempted to send the first rapid reply that crosses your mind to look decisive.',
+            prompt:
+              'According to Aurelia’s "Quiet Tyranny of the Clock," how can you regain speed without sacrificing soundness?',
             options: [
-              'It makes the board look larger than it is',
-              'It lures us into confusing speed of reaction with depth of understanding',
-              'It improves tactical calculation automatically',
-              'It guarantees a draw by repetition',
+              'Glance at the countdown every five seconds so urgency keeps your adrenaline high.',
+              'Anchor your focus physically—breath, desk grain, board geometry—so a calm mind spots the clean line in ten seconds instead of panicking for two minutes.',
+              'Play only pre-memorized moves regardless of what changed on the board.',
+              'Delay making any decision until only one second remains.',
             ],
             correctIndex: 1,
-            explanation: 'Urgency tempts people to mistake fast reactions for sound judgment.',
+            explanation:
+              'Slowing the inner pulse eliminates frantic circling and paradoxically saves real time on the clock.',
+            sourceExcerpt:
+              'By slowing the inner pulse, you paradoxically recover time, because calm thought spots the obvious answer in ten seconds while panic wanders in circles for two minutes.',
           },
           {
             id: 'st-2-2',
-            question: 'How can anchoring to something physical (like breath or the desk) save time?',
+            type: 'conceptual_mcq',
+            cognitiveLevel: 'Analysis',
+            prompt:
+              'Why does Aurelia warn that every anxious glance at the clock "spills a drop" from a rare inkwell?',
             options: [
-              'It pauses the tournament clock',
-              'Calm thought spots the clear move quickly while panic wastes minutes circling',
-              'It distracts the opponent',
-              'It forces an automatic hint',
+              'Because clocks drain battery faster when watched closely.',
+              'Because attention is finite; worrying about elapsed time steals the very mental focus required to choose well.',
+              'Because staring at the clock violates tournament rules.',
+              'Because writing chess notation uses up physical ink too fast.',
             ],
             correctIndex: 1,
-            explanation: 'Slowing the inner pulse restores clarity so you find good moves faster than frantic overthinking.',
+            explanation:
+              'Attention spent checking the timer cannot simultaneously calculate consequences cleanly.',
+            sourceExcerpt:
+              'Guard your attention as a rare inkwell. Every anxious glance at the clock spills a drop you needed for writing clearly.',
           },
           {
             id: 'st-2-3',
-            question: 'What metaphor does Aurelia use for attention at the end of the letter?',
-            options: [
-              'A fragile glass pawn',
-              'A rare inkwell that spills with every anxious glance',
-              'A pendulum swinging in fog',
-              'An iron fortress',
+            type: 'sequence_order',
+            cognitiveLevel: 'Analysis',
+            prompt:
+              'Order the mental shift Aurelia outlines for escaping hurried panic under time pressure:',
+            items: [
+              'Notice artificial urgency tempting you to confuse quick reaction with sound depth',
+              'Anchor attention to breath, desk texture, and the board geometry in front of you',
+              'Trace clear branches of consequence calmly to spot the sound choice efficiently',
             ],
-            correctIndex: 1,
-            explanation: 'She compares attention to a rare inkwell, noting that anxious glances spill drops needed for clear thought.',
+            explanation:
+              'Recognizing false urgency comes first, followed by physical grounding, which restores clean branch calculation.',
+            sourceExcerpt:
+              'Without haste, the mind traces clean branches of consequence: if I go here, she goes there, and my bishop remains defended.',
           },
         ],
       },
@@ -568,39 +682,66 @@ Hold your ambitions lightly, yet hold your standards high. Play every move with 
         quiz: [
           {
             id: 'st-3-1',
-            question: 'Which two things lie wholly inside our control according to Elena Aurelia?',
+            type: 'scenario',
+            cognitiveLevel: 'Application',
+            scenarioContext:
+              'You prepared deeply for a championship match, checked every tactic twice, yet still lost a tense endgame because your opponent uncovered a subtle resource you could not foresee.',
+            prompt:
+              'Inside Aurelia’s "Circle of Control," which response preserves both dignity and long-term mastery?',
             options: [
-              'Our opponent’s blunders and the final score',
-              'The honesty of our effort before a choice and the dignity of our bearing after the result',
-              'Opening luck and tournament pairings',
-              'Whether the weather stays fair',
+              'Boast that you played better objectively and refuse to review the game.',
+              'Shake hands warmly, inspect with curiosity where the tide turned, and measure yourself by honest effort and bearing.',
+              'Abandon serious preparation since results depend purely on luck.',
+              'Switch immediately to speed games where calculation matters less.',
             ],
             correctIndex: 1,
-            explanation: 'She writes that only honest preparation/effort before choosing and dignified bearing afterward belong fully to us.',
+            explanation:
+              'Honest effort before the choice and graceful, curious review afterward lie wholly inside your gates.',
+            sourceExcerpt:
+              'Only two things belong entirely inside your gates: the honesty of your effort before the choice, and the dignity of your bearing after the result.',
           },
           {
             id: 'st-3-2',
-            question: 'Why does a player who boasts after winning via an opponent’s blunder grow "brittle"?',
+            type: 'conceptual_mcq',
+            cognitiveLevel: 'Analysis',
+            prompt:
+              'Why does Aurelia claim a player who wins purely through a rival’s blunder grows "brittle"?',
             options: [
-              'Because they lose all their Ink points',
-              'Because they learn nothing from the match and mistake luck for mastery',
-              'Because knights are weaker in the endgame',
-              'Because they always run out of time',
+              'Because easy wins drain tournament Ink rewards.',
+              'Because attributing luck to genius skips honest self-examination, leaving their real weaknesses untouched.',
+              'Because opponents refuse rematches after blundering.',
+              'Because boasting uses up opening preparation.',
             ],
             correctIndex: 1,
-            explanation: 'Celebrating unearned victories skips honest reflection and prevents genuine growth.',
+            explanation:
+              'Mistaking an opponent’s oversight for personal mastery halts learning and cracks under stronger opposition.',
+            sourceExcerpt:
+              'Consider a player who wins solely through an opponent’s oversight and boasts of genius; that player learns nothing and grows brittle.',
           },
           {
             id: 'st-3-3',
-            question: 'What makes a defeated player leave the hall stronger than a boastful winner?',
-            options: [
-              'Shaking hands warmly and calmly examining where the tide turned',
-              'Demanding an immediate rematch under faster time controls',
-              'Memorizing quotes without applying them',
-              'Avoiding difficult opponents in the future',
+            type: 'concept_match',
+            cognitiveLevel: 'Comprehension',
+            prompt:
+              'Separate what lies outside your gates from what remains yours inside the Circle of Control:',
+            pairs: [
+              {
+                left: 'Pre-Move Vigilance',
+                right: 'Wholly inside your control before committing to a choice',
+              },
+              {
+                left: 'Rival’s Inspired Resource',
+                right: 'Outside your command, belonging to fortune and the opponent',
+              },
+              {
+                left: 'Post-Loss Curiosity',
+                right: 'Turns an adverse verdict into lasting personal strength',
+              },
             ],
-            correctIndex: 0,
-            explanation: 'Graceful defeat paired with curious analysis builds lasting strength.',
+            explanation:
+              'You govern your own care before moving and your grace and curiosity afterward—never the rival’s inspiration.',
+            sourceExcerpt:
+              'You can command whether you look carefully for threats, whether you treat your challenger with grace, and whether you inspect your defeats with curiosity rather than pride.',
           },
         ],
       },
@@ -632,46 +773,66 @@ Clara knelt beside the table with a pocket lens. No splintered wood marked the l
         quiz: [
           {
             id: 'cl-1-1',
-            question: 'Which single chess piece remained on the board when the Clockwork Baron vanished?',
-            options: ['A white queen on d4', 'A black knight on f6', 'A white rook on a1', 'A black bishop on c5'],
+            type: 'scenario',
+            cognitiveLevel: 'Application',
+            scenarioContext:
+              'Proprietor Nathaniel Cross insists a thief must have climbed in through the Fleet Street windows between eight and nine o’clock. You inspect the frames with your pocket lens.',
+            prompt:
+              'Which physical evidence allows Inspector Clara Finch to immediately rule out an outside window break-in?',
+            options: [
+              'A single black knight sits untouched on square f6.',
+              'The tall windows are latched from the inside with unbroken dry cobwebs spanning their brass bolts.',
+              'Gas lamps cast bronze halos across scattered ivory pieces.',
+              'Rainwater drums loudly against the stained-glass transom.',
+            ],
             correctIndex: 1,
-            explanation: 'Nathaniel Cross tells Clara that only a single black knight remained resting on square f6.',
+            explanation:
+              'Unbroken dry cobwebs bridging an interior bolt prove the window could not have been opened recently from inside or outside.',
+            sourceExcerpt:
+              'No splintered wood marked the lock on the parlor door, and the tall street-facing windows remained latched from the inside with dry cobwebs bridging their brass bolts.',
           },
           {
             id: 'cl-1-2',
-            question: 'How did Clara know nobody broke in through the street-facing windows?',
+            type: 'conceptual_mcq',
+            cognitiveLevel: 'Analysis',
+            prompt:
+              'Why did Clara’s gentle knuckle-tap on the mahogany cabinet contradict Nathaniel Cross’s claim of a purely mechanical automaton?',
             options: [
-              'An officer was standing outside watching them',
-              'They were latched from the inside with unbroken dry cobwebs across the bolts',
-              'The glass was replaced with solid iron',
-              'Rainwater washed away footprints on the sill',
+              'Brass clockwork smells strongly of rainwater when wound tight.',
+              'Solid clockwork machinery dampens sound, whereas the resonant hollow echo revealed hidden space large enough for a human operator.',
+              'Mahogany cannot support an inlaid ebony chessboard without iron springs.',
+              'The crescent scratch showed Cross had dropped the keys.',
             ],
             correctIndex: 1,
-            explanation: 'Clara observed inside latches with intact dry cobwebs bridging the brass bolts.',
+            explanation:
+              'A genuinely gear-packed pedestal would sound dense; the hollow acoustic echo—paired with peppermint scent—betrayed human concealment.',
+            sourceExcerpt:
+              'The wood answered with a hollow, echoing knock far too resonant for solid machinery. "How tall was your clockmaker, Mr. Julian Vance—and why does this pedestal smell faintly of peppermint lozenges and coal dust?"',
           },
           {
             id: 'cl-1-3',
-            question: 'What did Clara’s hollow knuckle-tap on the mahogany cabinet suggest?',
-            options: [
-              'The cabinet was filled with heavy steel springs',
-              'There was empty hidden space inside the pedestal',
-              'The wood was soaked with rainwater',
-              'The chessboard was glued to the ceiling',
+            type: 'concept_match',
+            cognitiveLevel: 'Comprehension',
+            prompt:
+              'Connect each parlor clue Clara uncovered with what it logically implied about the disappearance:',
+            pairs: [
+              {
+                left: 'Unbroken Dry Cobwebs on Window Bolts',
+                right: 'Ruled out outside burglary through the street windows',
+              },
+              {
+                left: 'Hollow Pedestal Echo & Peppermint',
+                right: 'Betrayed a concealed human occupant inside the cabinet',
+              },
+              {
+                left: 'Lavender Wax Smudges & Black Knight f6',
+                right: 'Left deliberate personal traces of the operator’s exit',
+              },
             ],
-            correctIndex: 1,
-            explanation: 'The hollow echo indicated room inside the pedestal—big enough for a person or hidden compartment rather than solid clockwork.',
-          },
-          {
-            id: 'cl-1-4',
-            question: 'What three sensory clues did Clara notice around the cabinet?',
-            options: [
-              'Broken glass, cigar ash, and mud',
-              'Lavender wax smudges, peppermint scent, and coal dust',
-              'Red ink, torn velvet, and silver coins',
-              'Burnt paper, pine resin, and chalk',
-            ],
-            correctIndex: 1,
-            explanation: 'She noted lavender wax smudges on the board rim plus peppermint lozenges and coal dust inside the pedestal.',
+            explanation:
+              'Each sensory detail eliminated impossible theories and pointed directly toward Julian Vance.',
+            sourceExcerpt:
+              'Yet along the rim of the chessboard, she spotted three faint smudges of lavender wax and a tiny crescent-shaped scratch beside the hinged panel beneath the cabinet.',
           },
         ],
       },
@@ -692,34 +853,57 @@ Why then had he staged a disappearance? Flipping to the final page of the notebo
         quiz: [
           {
             id: 'cl-2-1',
-            question: 'How did the "Clockwork Baron" actually defeat London’s chess challengers?',
+            type: 'scenario',
+            cognitiveLevel: 'Application',
+            scenarioContext:
+              'Cross claims the back cellar stairs have not been touched in years. Walking down, you spot soot coating every handrail except for one bright, polished brass section.',
+            prompt:
+              'Applying Clara’s principle ("Look not where the magician points..."), what does that clean patch establish?',
             options: [
-              'With an experimental steam-powered computer',
-              'Julian Vance hid inside the hollow pedestal and moved pieces via gauntlets, mirrors, and magnets',
-              'Nathaniel Cross whispered moves through a speaking tube',
-              'It only played pre-recorded openings',
+              'Housekeepers only polish the cellar brass on Thursdays.',
+              'Someone used the supposedly disused stairs recently, brushing soot away with a gloved hand.',
+              'Coal dust naturally avoids brass surfaces.',
+              'A thief broke in upward from the Dover railway tunnel.',
             ],
             correctIndex: 1,
-            explanation: 'Clara discovered articulated gauntlets, mirrors, and magnets proving the former illusionist operated the Baron from inside.',
+            explanation:
+              'Disturbed dust contradicts Cross’s statement and maps the suspect’s true escape path to the boiler room.',
+            sourceExcerpt:
+              'Nathaniel Cross insisted the stairs were disused, yet the brass banister gleamed clean where a gloved palm had recently brushed away soot.',
           },
           {
             id: 'cl-2-2',
-            question: 'What evidence connected the cellar trunk to the smudges on the chessboard?',
+            type: 'conceptual_mcq',
+            cognitiveLevel: 'Analysis',
+            prompt:
+              'How did the contents of the cellar trunk both explain the "Clockwork Baron’s" skill and reveal Vance’s motive to flee?',
             options: [
-              'A matching lavender wax seal on a printer’s debt note',
-              'A torn ivory chess piece',
-              'A wet umbrella from Fleet Street',
-              'A silver pocket watch',
+              'A steam engine showed he planned to patent a chess computer in Dover.',
+              'Gauntlets, mirrors, and magnets proved a stage illusion, while a lavender-waxed £500 debt note exposed extortion forcing flight before midnight.',
+              'The Knight’s Tour notebook proved Cross stole ivory pieces from his theater.',
+              'Smoked spectacles confirmed Vance was actually a blindfold champion.',
             ],
-            correctIndex: 0,
-            explanation: 'The final page of Vance’s notebook bore a lavender wax seal matching the smudges Clara found on the board rim.',
+            correctIndex: 1,
+            explanation:
+              'The illusionist tools solved the mechanical mystery, and the lavender wax seal matched the chessboard smudges and pointed to blackmail.',
+            sourceExcerpt:
+              'Concealed inside the hollow mahogany pedestal, Vance himself had operated the articulated gauntlets via hidden mirrors and magnets beneath the board... Someone had discovered Vance’s secret and threatened exposure unless paid by midnight.',
           },
           {
             id: 'cl-2-3',
-            question: 'Where did the railway timetables in Vance’s notebook point?',
-            options: ['Edinburgh', 'Dover (departing from Charing Cross)', 'Oxford', 'Brighton'],
-            correctIndex: 1,
-            explanation: 'The timetables showed a midnight train to Dover departing from Charing Cross.',
+            type: 'sequence_order',
+            cognitiveLevel: 'Analysis',
+            prompt:
+              'Trace Clara’s deductive chain inside the Bellwether Salon from scent to destination:',
+            items: [
+              'Follow coal dust to a cellar stair banister wiped clean of soot',
+              'Inspect trunk J.V. holding gauntlets, mirrors, magnets, and a lavender-sealed debt note',
+              'Read the Dover railway timetable pointing to the midnight train at Charing Cross',
+            ],
+            explanation:
+              'Physical trace -> workshop apparatus & motive -> escape timetable gave Clara twenty minutes to intercept Vance.',
+            sourceExcerpt:
+              'Yet the midnight train to Dover had not departed yet; it waited twenty minutes hence at Charing Cross, and Vance had left one deliberate clue on f6.',
           },
         ],
       },
@@ -740,39 +924,66 @@ As the Dover train exhaled a silver plume of steam into the night, Vance incline
         quiz: [
           {
             id: 'cl-3-1',
-            question: 'How did Clara spot Julian Vance on the Charing Cross platform?',
+            type: 'scenario',
+            cognitiveLevel: 'Application',
+            scenarioContext:
+              'You confront Julian Vance beside the Dover train. He explains that every brass gear belonged to his own workshop and that proprietor Cross was extorting half his receipts—yet vanishing with the salon’s centerpiece still looks guilty on paper.',
+            prompt:
+              'How does Inspector Clara balance justice with compassion rather than merely arresting Vance or letting him vanish?',
             options: [
-              'He was wearing the brass Baron helmet',
-              'He was tall, carrying a wooden hatbox, and chewing a peppermint lozenge',
-              'He was shouting chess moves at the conductor',
-              'Nathaniel Cross pointed him out from the cab',
+              'Destroy the lavender-wax ledger and send Vance secretly to Dover.',
+              'Escort Vance back to return the cabinet openly, settle his legitimate printer’s debt, and bring Cross’s blackmail ledger before the magistrate.',
+              'Confiscate the Clockwork Baron for Scotland Yard and ignore Cross’s extortion.',
+              'Fine Vance five hundred pounds for the Knight’s Tour clue.',
             ],
             correctIndex: 1,
-            explanation: 'Matching the peppermint scent from the pedestal, Clara spotted the tall man carrying a hatbox and chewing peppermint.',
+            explanation:
+              'Clearing the disappearance openly prevents false guilt while ensuring the true crime—Cross’s extortion—faces the magistrate.',
+            sourceExcerpt:
+              'Come back with me to Fleet Street; we shall return the hollow cabinet to the public light, settle your printer’s note fairly, and place an honest man’s blackmail ledger before the magistrate.',
           },
           {
             id: 'cl-3-2',
-            question: 'Who was actually blackmailing Julian Vance?',
+            type: 'conceptual_mcq',
+            cognitiveLevel: 'Analysis',
+            prompt:
+              'What double meaning did square f6 carry in Julian Vance’s parting message?',
             options: [
-              'The Fleet Street printer',
-              'The salon proprietor, Nathaniel Cross',
-              'Inspector Clara Finch',
-              'The stationmaster at Dover',
+              'It marked the exact locker number holding Cross’s keys.',
+              'In both chess and Knight’s Tour puzzles, f6 serves as a quiet launching point for retreat toward the edge.',
+              'It challenged Clara to a three-move endgame problem in London.',
+              'It indicated seat 6 in the third-class carriage to Dover.',
             ],
             correctIndex: 1,
-            explanation: 'Vance revealed that Nathaniel Cross discovered the illusion and demanded half of his gate receipts for silence.',
+            explanation:
+              'A knight leaving f6 leaps naturally toward the board’s border—mirroring Vance’s midnight retreat toward the Dover coast.',
+            sourceExcerpt:
+              '"Square f6—the classic launching point for a quiet retreat, and the knight’s final leap toward the border."',
           },
           {
             id: 'cl-3-3',
-            question: 'How did Clara resolve the case at the end of the story?',
-            options: [
-              'She let Vance board the Dover train and burned his notebook',
-              'She escorted Vance back to expose Cross’s blackmail and settle debts fairly',
-              'She bought the Bellwether Salon herself',
-              'She locked Vance inside the mahogany cabinet',
+            type: 'concept_match',
+            cognitiveLevel: 'Comprehension',
+            prompt:
+              'Match each thread from Charing Cross Station with how Clara resolved the truth:',
+            pairs: [
+              {
+                left: 'Peppermint Lozenge & Wooden Hatbox',
+                right: 'Confirmed Vance’s identity among muffled platform travelers',
+              },
+              {
+                left: 'Nathaniel Cross’s Secret Demand',
+                right: 'Exposed the salon proprietor as the real blackmailer',
+              },
+              {
+                left: 'Setting Honest Pieces Free',
+                right: 'Preferred truth and fair restitution over mechanical arrest',
+              },
             ],
-            correctIndex: 1,
-            explanation: 'Clara brought Vance back to clear matters honestly and put Cross’s blackmail before the magistrate.',
+            explanation:
+              'Clara united physical observation at the platform with moral clarity about who truly committed the crime.',
+            sourceExcerpt:
+              'Sometimes, Clara reflected, solving a mystery is not about trapping every piece on the board—it is about setting the honest ones free.',
           },
         ],
       },

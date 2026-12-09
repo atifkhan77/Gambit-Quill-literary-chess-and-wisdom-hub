@@ -41,7 +41,11 @@ export interface GameContextValue {
   completeChapterQuiz: (
     chapterId: string,
     bookId: string,
-    scorePercent: number
+    scorePercent: number,
+    bonusOptions?: {
+      streakBonusInk?: number;
+      wagerDeltaInk?: number;
+    }
   ) => {
     passed: boolean;
     newlyMastered: boolean;

@@ -1,4 +1,13 @@
-import type { Book, Chapter, GeneratorConfig, QuizQuestion, Quote } from '../types/game';
+import type {
+  Book,
+  Chapter,
+  ConceptMatchQuestion,
+  ConceptualMcqQuestion,
+  GeneratorConfig,
+  QuizQuestion,
+  Quote,
+  SequenceOrderQuestion,
+} from '../types/game';
 import { countWords, type ParsedRawBook, type ParsedRawChapter } from './bookParser';
 
 const REFLECTIVE_MARKERS = [
@@ -24,22 +33,8 @@ const REFLECTIVE_MARKERS = [
   'shadow',
 ];
 
-const STOPWORDS = new Set([
-  'about', 'above', 'after', 'again', 'against', 'almost', 'alone', 'along', 'already',
-  'always', 'among', 'another', 'around', 'because', 'before', 'behind', 'being', 'below',
-  'between', 'beyond', 'could', 'every', 'first', 'found', 'great', 'having', 'hence',
-  'however', 'inside', 'instead', 'itself', 'later', 'little', 'might', 'never', 'nothing',
-  'often', 'other', 'others', 'outside', 'perhaps', 'quite', 'rather', 'really', 'should',
-  'since', 'small', 'something', 'still', 'study', 'their', 'there', 'these', 'thing',
-  'things', 'think', 'those', 'though', 'three', 'through', 'toward', 'under', 'until',
-  'using', 'where', 'which', 'while', 'without', 'would', 'years', 'yours',
-]);
-
-const FALLBACK_VOCAB = [
-  'harmony', 'discipline', 'reflection', 'patience', 'solitude', 'clarity',
-  'fortitude', 'vigilance', 'strategy', 'balance', 'compassion', 'foresight',
-  'curiosity', 'integrity', 'serenity', 'ambition',
-];
+const PRINCIPLE_MARKERS =
+  /\b(must|should|never|always|key is|true strength|wisdom|discipline|patience|composure|strategy|principle|focus|observe|requires)\b/i;
 
 function splitSentences(text: string): string[] {
   const cleaned = text.replace(/\s+/g, ' ').trim();
@@ -61,98 +56,9 @@ function scoreSentenceForQuote(sentence: string): number {
   }
   if (/[;—:]/.test(sentence)) score += 3;
   if (sentence.length >= 80 && sentence.length <= 170) score += 2;
-  // Penalize sentences starting with weak conjunctions or dialogue tags
   if (/^(and |but |so |then |he said|she said)/i.test(lower)) score -= 2;
 
   return score;
-}
-
-function shuffleWithCorrectIndex(
-  correctOption: string,
-  distractors: string[]
-): { options: string[]; correctIndex: number } {
-  const uniqueDistractors: string[] = [];
-  for (const d of distractors) {
-    const trimmed = d.trim();
-    if (trimmed && trimmed !== correctOption.trim() && !uniqueDistractors.includes(trimmed)) {
-      uniqueDistractors.push(trimmed);
-    }
-    if (uniqueDistractors.length === 3) break;
-  }
-
-  const combined = [correctOption.trim(), ...uniqueDistractors];
-  // Deterministic-friendly Fisher-Yates shuffle
-  for (let i = combined.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [combined[i], combined[j]] = [combined[j], combined[i]];
-  }
-
-  return {
-    options: combined,
-    correctIndex: combined.indexOf(correctOption.trim()),
-  };
-}
-
-function extractCandidateKeywords(text: string): string[] {
-  const words = text.match(/\b[A-Za-z]{5,14}\b/g) ?? [];
-  const unique: string[] = [];
-  const seen = new Set<string>();
-  for (const w of words) {
-    const lower = w.toLowerCase();
-    if (STOPWORDS.has(lower) || seen.has(lower)) continue;
-    seen.add(lower);
-    unique.push(lower);
-  }
-  return unique;
-}
-
-function buildClozeQuestion(
-  id: string,
-  sentence: string,
-  bookVocabPool: string[]
-): QuizQuestion | null {
-  const matches = Array.from(sentence.matchAll(/\b([A-Za-z]{5,14})\b/g)).filter(
-    (m) => !STOPWORDS.has(m[1].toLowerCase())
-  );
-  if (matches.length === 0) return null;
-
-  // Prefer a keyword near the middle/end of the sentence
-  const targetMatch = matches[Math.floor(matches.length / 2)];
-  const answer = targetMatch[1];
-  const answerLower = answer.toLowerCase();
-
-  const blanked =
-    sentence.slice(0, targetMatch.index) +
-    '_______' +
-    sentence.slice((targetMatch.index ?? 0) + answer.length);
-
-  const distractorCandidates = bookVocabPool
-    .filter((w) => w.toLowerCase() !== answerLower && Math.abs(w.length - answer.length) <= 5)
-    .concat(FALLBACK_VOCAB.filter((w) => w !== answerLower));
-
-  // Match capitalization of the original word if needed
-  const formatWord = (w: string) =>
-    answer[0] === answer[0].toUpperCase() ? w[0].toUpperCase() + w.slice(1) : w;
-
-  const distractors: string[] = [];
-  for (const cand of distractorCandidates) {
-    const formatted = formatWord(cand);
-    if (formatted !== answer && !distractors.includes(formatted)) {
-      distractors.push(formatted);
-    }
-    if (distractors.length === 3) break;
-  }
-
-  if (distractors.length < 3) return null;
-
-  const { options, correctIndex } = shuffleWithCorrectIndex(answer, distractors);
-  return {
-    id,
-    question: `Complete this passage from the chapter: "${blanked}"`,
-    options,
-    correctIndex,
-    explanation: `Source passage: "${sentence}"`,
-  };
 }
 
 function truncateExcerpt(text: string, maxLen = 115): string {
@@ -161,19 +67,61 @@ function truncateExcerpt(text: string, maxLen = 115): string {
   return `${clean.slice(0, maxLen - 3).trimEnd()}...`;
 }
 
+function capitalizeClause(clause: string): string {
+  const trimmed = clause.replace(/^[,;:\-—\s]+/, '').trim();
+  if (!trimmed) return '';
+  return trimmed.charAt(0).toUpperCase() + trimmed.slice(1);
+}
+
+function lowercaseStart(clause: string): string {
+  const trimmed = clause.replace(/^[,;:\-—\s]+/, '').replace(/[.!?]+$/, '').trim();
+  if (!trimmed) return '';
+  return trimmed.charAt(0).toLowerCase() + trimmed.slice(1);
+}
+
+function shuffleWithCorrectIndex(
+  correctOption: string,
+  distractors: string[]
+): { options: string[]; correctIndex: number } {
+  const normalizedCorrect = correctOption.trim();
+  const uniqueDistractors: string[] = [];
+  for (const d of distractors) {
+    const trimmed = d.trim();
+    if (trimmed && trimmed !== normalizedCorrect && !uniqueDistractors.includes(trimmed)) {
+      uniqueDistractors.push(trimmed);
+    }
+    if (uniqueDistractors.length === 3) break;
+  }
+
+  const combined = [normalizedCorrect, ...uniqueDistractors];
+  for (let i = combined.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [combined[i], combined[j]] = [combined[j], combined[i]];
+  }
+
+  return {
+    options: combined,
+    correctIndex: combined.indexOf(normalizedCorrect),
+  };
+}
+
 function buildAlteredStatement(sentence: string, variantSeed: number): string {
   const swaps: [RegExp, string][] = [
     [/\bnever\b/i, 'always'],
     [/\balways\b/i, 'rarely'],
     [/\bmust\b/i, 'need not'],
     [/\bcan\b/i, 'cannot'],
-    [/\bwithout\b/i, 'exclusively with'],
+    [/\bwithout\b/i, 'exclusively through'],
     [/\bbefore\b/i, 'long after'],
     [/\btrue\b/i, 'trivial'],
     [/\bfirst\b/i, 'last'],
     [/\bstrength\b/i, 'hesitation'],
-    [/\bquiet\b/i, 'frantic'],
-    [/\bwisdom\b/i, 'impatience'],
+    [/\bquiet\b/i, 'impulsive'],
+    [/\bwisdom\b/i, 'haste'],
+    [/\bpatience\b/i, 'impatience'],
+    [/\bcalm\b/i, 'frantic'],
+    [/\bincreases\b/i, 'eliminates'],
+    [/\bleads to\b/i, 'prevents'],
   ];
 
   for (let i = 0; i < swaps.length; i++) {
@@ -184,14 +132,294 @@ function buildAlteredStatement(sentence: string, variantSeed: number): string {
   }
 
   const prefixes = [
-    'The chapter argues the exact opposite: ',
-    'According to a contrasting view rejected here: ',
-    'The text insists that none of this applies when ',
+    'Ignore that reasoning entirely: ',
+    'Do the reverse of the chapter’s advice: ',
+    'Assume the author rejects this view and claims ',
   ];
   return truncateExcerpt(
     `${prefixes[variantSeed % prefixes.length]}${sentence.charAt(0).toLowerCase()}${sentence.slice(1)}`,
     125
   );
+}
+
+function collectClauseDistractors(
+  correctOption: string,
+  sourceSentence: string,
+  candidateSentences: string[],
+  otherSentences: string[],
+  seedOffset = 0
+): string[] {
+  const pool: string[] = [];
+
+  // Prefer contrasting/altered readings of the source plus distinct chapter/book clauses
+  pool.push(buildAlteredStatement(sourceSentence, seedOffset));
+  pool.push(buildAlteredStatement(sourceSentence, seedOffset + 3));
+
+  for (const s of candidateSentences) {
+    if (s !== sourceSentence) {
+      pool.push(truncateExcerpt(s, 118));
+    }
+  }
+  for (const s of otherSentences) {
+    pool.push(truncateExcerpt(s, 118));
+  }
+
+  pool.push(
+    'Treat short-term urgency as more reliable than structured preparation.',
+    'Discard careful observation and rely strictly on impulsive reaction.',
+    'Wait passively for external luck rather than shaping the core structure.'
+  );
+
+  const unique: string[] = [];
+  for (const item of pool) {
+    const clean = item.trim();
+    if (clean && clean !== correctOption.trim() && !unique.includes(clean)) {
+      unique.push(clean);
+    }
+    if (unique.length === 3) break;
+  }
+  return unique;
+}
+
+function buildCauseEffectQuestion(
+  id: string,
+  sentences: string[],
+  otherSentences: string[],
+  usedSentences: Set<string>,
+  chapterTitle: string
+): ConceptualMcqQuestion | null {
+  const markerPatterns: {
+    regex: RegExp;
+    kind: 'cause_first' | 'effect_first';
+  }[] = [
+    { regex: /^(.{20,}?)\s*,?\s*\bbecause\b\s+(.{20,})$/i, kind: 'effect_first' },
+    { regex: /^Because\s+(.{20,}?),\s+(.{20,})$/i, kind: 'cause_first' },
+    { regex: /^(.{20,}?)\s*,?\s*\btherefore\b\s+(.{20,})$/i, kind: 'cause_first' },
+    { regex: /^(.{20,}?)\s*,?\s*\bconsequently\b\s+(.{20,})$/i, kind: 'cause_first' },
+    { regex: /^(.{20,}?)\s*,?\s*\bas a result\b\s*,?\s*(.{20,})$/i, kind: 'cause_first' },
+    { regex: /^(.{20,}?)\s+\bleads to\b\s+(.{18,})$/i, kind: 'cause_first' },
+    { regex: /^(.{20,}?)\s+\bresults in\b\s+(.{18,})$/i, kind: 'cause_first' },
+    { regex: /^(.{20,}?)\s+\bcauses\b\s+(.{18,})$/i, kind: 'cause_first' },
+    { regex: /^(.{20,}?)\s*,?\s*\bwhich means\b\s+(.{20,})$/i, kind: 'cause_first' },
+    { regex: /^(.{20,}?)\s*,?\s*\bso that\b\s+(.{20,})$/i, kind: 'cause_first' },
+  ];
+
+  for (const s of sentences) {
+    if (usedSentences.has(s)) continue;
+    for (const { regex, kind } of markerPatterns) {
+      const m = s.match(regex);
+      if (!m) continue;
+
+      const causeRaw = kind === 'cause_first' ? m[1] : m[2];
+      const effectRaw = kind === 'cause_first' ? m[2] : m[1];
+      const cause = lowercaseStart(causeRaw);
+      const effect = capitalizeClause(effectRaw);
+
+      if (cause.length < 18 || effect.length < 18) continue;
+
+      const correctOpt = truncateExcerpt(effect, 120);
+      const distractors = collectClauseDistractors(
+        correctOpt,
+        s,
+        sentences.filter((cand) => cand !== s),
+        otherSentences,
+        1
+      );
+      const { options, correctIndex } = shuffleWithCorrectIndex(correctOpt, distractors);
+      if (options.length !== 4) continue;
+
+      usedSentences.add(s);
+      return {
+        id,
+        type: 'conceptual_mcq',
+        cognitiveLevel: 'Analysis',
+        prompt: `According to "${chapterTitle}", what consequence follows when ${truncateExcerpt(cause, 105)}?`,
+        options,
+        correctIndex,
+        explanation: `Causal relationship in the chapter: because ${cause}, ${lowercaseStart(effect)}.`,
+        sourceExcerpt: s,
+      };
+    }
+  }
+
+  return null;
+}
+
+function buildContrastQuestion(
+  id: string,
+  sentences: string[],
+  otherSentences: string[],
+  usedSentences: Set<string>,
+  chapterTitle: string
+): ConceptualMcqQuestion | null {
+  const contrastRegex =
+    /\b(however|whereas|unlike|in contrast|instead of|rather than|on the other hand|yet)\b/i;
+
+  for (const s of sentences) {
+    if (usedSentences.has(s) || !contrastRegex.test(s)) continue;
+
+    const correctOpt = truncateExcerpt(s, 125);
+    const distractors = collectClauseDistractors(
+      correctOpt,
+      s,
+      sentences.filter((cand) => cand !== s),
+      otherSentences,
+      2
+    );
+    const { options, correctIndex } = shuffleWithCorrectIndex(correctOpt, distractors);
+    if (options.length !== 4) continue;
+
+    usedSentences.add(s);
+    return {
+      id,
+      type: 'conceptual_mcq',
+      cognitiveLevel: 'Comprehension',
+      prompt: `How does "${chapterTitle}" distinguish its central approach from its opposing alternative?`,
+      options,
+      correctIndex,
+      explanation: `The passage contrasts both paths directly: "${s}"`,
+      sourceExcerpt: s,
+    };
+  }
+
+  return null;
+}
+
+function buildScenarioQuestion(
+  id: string,
+  sentences: string[],
+  otherSentences: string[],
+  usedSentences: Set<string>,
+  chapterTitle: string
+): ConceptualMcqQuestion | null {
+  const candidates = sentences.filter((s) => !usedSentences.has(s));
+  const target =
+    candidates.find((s) => PRINCIPLE_MARKERS.test(s)) ??
+    candidates[Math.floor(candidates.length / 2)] ??
+    sentences[0];
+
+  if (!target) return null;
+
+  const correctOpt = truncateExcerpt(target, 122);
+  const distractors = collectClauseDistractors(
+    correctOpt,
+    target,
+    sentences.filter((cand) => cand !== target),
+    otherSentences,
+    4
+  );
+  const { options, correctIndex } = shuffleWithCorrectIndex(correctOpt, distractors);
+  if (options.length !== 4) return null;
+
+  usedSentences.add(target);
+  return {
+    id,
+    type: 'scenario',
+    cognitiveLevel: 'Application',
+    scenarioContext: `Imagine you are applying the core thesis from "${chapterTitle}" to a high-stakes decision where short-term impulses conflict with long-term clarity.`,
+    prompt: `Which course of action best honors the chapter's reasoning?`,
+    options,
+    correctIndex,
+    explanation: `Grounded in the chapter's guidance: "${target}"`,
+    sourceExcerpt: target,
+  };
+}
+
+function buildSequenceOrderQuestion(
+  id: string,
+  sentences: string[],
+  chapterTitle: string
+): SequenceOrderQuestion | null {
+  if (sentences.length < 3) return null;
+
+  const idxA = 0;
+  const idxB = Math.floor(sentences.length / 2);
+  const idxC = sentences.length - 1;
+  const picked = Array.from(new Set([idxA, idxB, idxC]));
+  if (picked.length < 3) return null;
+
+  const items = picked.map((i) => truncateExcerpt(sentences[i], 88));
+  if (new Set(items).size < 3) return null;
+
+  return {
+    id,
+    type: 'sequence_order',
+    cognitiveLevel: 'Analysis',
+    prompt: `Arrange these key developments from "${chapterTitle}" in the logical progression presented in the text:`,
+    items,
+    explanation: `The chapter develops from its opening premise to its middle elaboration and concluding insight in this order.`,
+    sourceExcerpt: `${truncateExcerpt(sentences[idxA], 100)} ... ${truncateExcerpt(sentences[idxC], 100)}`,
+  };
+}
+
+function classifyThemeLabel(sentence: string, index: number): string {
+  const lower = sentence.toLowerCase();
+  if (/\b(because|therefore|leads to|results in|causes|since)\b/.test(lower)) {
+    return 'Cause & Consequence Principle';
+  }
+  if (/\b(however|whereas|unlike|yet|instead|rather than)\b/.test(lower)) {
+    return 'Strategic Contrast & Trade-Off';
+  }
+  if (/\b(must|should|never|always|discipline|patience|wisdom)\b/.test(lower)) {
+    return 'Core Behavioral Rule';
+  }
+  if (/\b(time|clock|tempo|wait|moment|hour|delay)\b/.test(lower)) {
+    return 'Timing & Patience Insight';
+  }
+  if (/\b(mind|fear|anger|calm|focus|clarity|attention)\b/.test(lower)) {
+    return 'Mental Discipline Takeaway';
+  }
+  const labels = [
+    'Opening Premise',
+    'Operational Insight',
+    'Concluding Synthesis',
+  ];
+  return labels[index % labels.length];
+}
+
+function buildConceptMatchQuestion(
+  id: string,
+  sentences: string[],
+  chapterTitle: string
+): ConceptMatchQuestion | null {
+  const ranked = [...sentences].sort((a, b) => scoreSentenceForQuote(b) - scoreSentenceForQuote(a));
+  const chosen: string[] = [];
+  for (const s of ranked) {
+    if (!chosen.includes(s)) chosen.push(s);
+    if (chosen.length === 3) break;
+  }
+  if (chosen.length < 3) return null;
+
+  const usedLabels = new Set<string>();
+  const fallbackPool = [
+    'Foundational Thesis',
+    'Practical Application',
+    'Reflective Synthesis',
+    'Cause & Consequence Principle',
+    'Strategic Contrast & Trade-Off',
+  ];
+
+  const pairs = chosen.map((s, idx) => {
+    let label = classifyThemeLabel(s, idx);
+    if (usedLabels.has(label)) {
+      label = fallbackPool.find((f) => !usedLabels.has(f)) ?? `Insight #${idx + 1}`;
+    }
+    usedLabels.add(label);
+    return {
+      left: truncateExcerpt(s, 92),
+      right: label,
+    };
+  });
+
+  return {
+    id,
+    type: 'concept_match',
+    cognitiveLevel: 'Comprehension',
+    prompt: `Match each highlighted passage from "${chapterTitle}" with the conceptual role it expresses:`,
+    pairs,
+    explanation: `Each excerpt serves a distinct role in building "${chapterTitle}"'s central argument.`,
+    sourceExcerpt: chosen[0],
+  };
 }
 
 export interface ChapterAssetsResult {
@@ -211,7 +439,6 @@ export function generateOfflineChapterAssets(
   }
 ): ChapterAssetsResult {
   const sentences = splitSentences(chapter.content);
-  const vocabPool = extractCandidateKeywords(chapter.content);
 
   // 1. Quote Extraction (top 2 non-overlapping sentences between 60 and 220 chars)
   let quoteCandidates = sentences
@@ -251,130 +478,114 @@ export function generateOfflineChapterAssets(
     isCustom: true,
   }));
 
-  // 2. Quiz Generation (3–4 MCQs)
+  // 2. Discourse-Aware Conceptual Quiz Generation (Zero fill-in-the-blank!)
   const quiz: QuizQuestion[] = [];
   const usedSentences = new Set<string>();
   const otherSentences = (bookContext.otherChapterSentences ?? []).filter(
     (s) => s.length >= 45 && !sentences.includes(s)
   );
 
-  // Ranked sentences for cloze and comprehension
-  const ranked = [...sentences].sort(
-    (a, b) => scoreSentenceForQuote(b) - scoreSentenceForQuote(a)
+  // Q1: Applied Scenario
+  const scenarioQ = buildScenarioQuestion(
+    `${chapter.id}-quiz-scenario`,
+    sentences,
+    otherSentences,
+    usedSentences,
+    chapter.title
   );
+  if (scenarioQ) quiz.push(scenarioQ);
 
-  // Type 1: Passage Completion (Cloze)
-  for (const s of ranked) {
-    const q = buildClozeQuestion(`${chapter.id}-quiz-1`, s, vocabPool);
-    if (q) {
-      quiz.push(q);
-      usedSentences.add(s);
-      break;
-    }
+  // Q2: Cause-and-Effect (or Contrast / Conceptual Analysis)
+  const causeQ = buildCauseEffectQuestion(
+    `${chapter.id}-quiz-cause`,
+    sentences,
+    otherSentences,
+    usedSentences,
+    chapter.title
+  );
+  if (causeQ) {
+    quiz.push(causeQ);
+  } else {
+    const contrastQ = buildContrastQuestion(
+      `${chapter.id}-quiz-contrast`,
+      sentences,
+      otherSentences,
+      usedSentences,
+      chapter.title
+    );
+    if (contrastQ) quiz.push(contrastQ);
   }
 
-  // Type 2: Sequence / Context Check
-  if (sentences.length >= 2) {
-    const firstIdx = Math.min(0, sentences.length - 2);
-    const secondIdx = Math.min(Math.max(1, Math.floor(sentences.length / 3)), sentences.length - 1);
-    const leadSentence = sentences[firstIdx];
-    const followSentence = sentences[secondIdx];
-    usedSentences.add(followSentence);
-
-    const correctOpt = truncateExcerpt(followSentence, 120);
-    const distractors: string[] = [
-      ...otherSentences.slice(0, 3).map((s) => truncateExcerpt(s, 120)),
-      buildAlteredStatement(followSentence, 0),
-      buildAlteredStatement(leadSentence, 1),
-      'The chapter abruptly abandons this topic to list unrelated mathematical tables.',
-    ];
-
-    const { options, correctIndex } = shuffleWithCorrectIndex(correctOpt, distractors);
-    if (options.length === 4) {
-      quiz.push({
-        id: `${chapter.id}-quiz-2`,
-        question: `Following the idea "${truncateExcerpt(leadSentence, 95)}", which development appears in "${chapter.title}"?`,
-        options,
-        correctIndex,
-        explanation: `Source passage: "${followSentence}"`,
-      });
-    }
+  // Q3: Contrast & Trade-Off (if not used above) or Conceptual Comprehension
+  if (!quiz.some((q) => q.id.includes('contrast'))) {
+    const contrastQ = buildContrastQuestion(
+      `${chapter.id}-quiz-contrast`,
+      sentences,
+      otherSentences,
+      usedSentences,
+      chapter.title
+    );
+    if (contrastQ) quiz.push(contrastQ);
   }
 
-  // Type 3: Quote Attribution / Accurate Recall
-  const recallTarget =
-    ranked.find((s) => !usedSentences.has(s) && s.length >= 45) ?? sentences[0];
-  if (recallTarget) {
-    usedSentences.add(recallTarget);
-    const correctOpt = truncateExcerpt(recallTarget, 125);
-    const distractors = [
-      buildAlteredStatement(recallTarget, 0),
-      buildAlteredStatement(recallTarget, 2),
-      otherSentences[0]
-        ? truncateExcerpt(otherSentences[0], 125)
-        : buildAlteredStatement(recallTarget, 4),
-    ];
+  // Q4: Causal Sequence Order
+  const seqQ = buildSequenceOrderQuestion(`${chapter.id}-quiz-seq`, sentences, chapter.title);
+  if (seqQ && quiz.length < 4) quiz.push(seqQ);
 
-    const { options, correctIndex } = shuffleWithCorrectIndex(correctOpt, distractors);
-    if (options.length === 4) {
-      quiz.push({
-        id: `${chapter.id}-quiz-3`,
-        question: `Which statement accurately reflects a key passage in "${chapter.title}"?`,
-        options,
-        correctIndex,
-        explanation: `Exact chapter passage: "${recallTarget}"`,
-      });
-    }
-  }
+  // Q5: Concept Match (or include if fewer than 4)
+  const matchQ = buildConceptMatchQuestion(`${chapter.id}-quiz-match`, sentences, chapter.title);
+  if (matchQ && quiz.length < 4) quiz.push(matchQ);
 
-  // Type 4: Second-half Cloze / Detail Check (aim for 4 questions on substantial chapters)
-  const secondHalf = sentences.slice(Math.floor(sentences.length / 2));
-  for (const s of secondHalf) {
-    if (usedSentences.has(s)) continue;
-    const q = buildClozeQuestion(`${chapter.id}-quiz-4`, s, vocabPool);
-    if (q) {
-      quiz.push(q);
-      usedSentences.add(s);
-      break;
-    }
-  }
-
-  // Ensure at least 3 valid 4-option questions even on brief chapters
+  // Ensure at least 3 valid conceptual questions even on minimal chapters
   let fallbackCounter = 0;
   while (quiz.length < 3 && sentences.length > 0) {
     const s = sentences[fallbackCounter % sentences.length];
     fallbackCounter++;
-    const correctOpt = truncateExcerpt(s, 115);
-    const distractors = [
-      buildAlteredStatement(s, fallbackCounter),
-      buildAlteredStatement(s, fallbackCounter + 1),
-      `This section explicitly denies that ${chapter.title.toLowerCase()} plays any role.`,
-    ];
+    const correctOpt = truncateExcerpt(s, 118);
+    const distractors = collectClauseDistractors(
+      correctOpt,
+      s,
+      sentences.filter((cand) => cand !== s),
+      otherSentences,
+      fallbackCounter + 5
+    );
     const { options, correctIndex } = shuffleWithCorrectIndex(correctOpt, distractors);
     if (options.length === 4) {
       quiz.push({
-        id: `${chapter.id}-quiz-f-${fallbackCounter}`,
-        question: `Which observation is supported by "${chapter.title}"?`,
+        id: `${chapter.id}-quiz-concept-${fallbackCounter}`,
+        type: 'conceptual_mcq',
+        cognitiveLevel: 'Comprehension',
+        prompt: `Which thesis or core observation is directly supported in "${chapter.title}"?`,
         options,
         correctIndex,
-        explanation: `Supported by the text: "${s}"`,
+        explanation: `Supported directly by the chapter passage: "${s}"`,
+        sourceExcerpt: s,
       });
     } else {
       break;
     }
   }
 
-  return { quotes, quiz };
+  return { quotes, quiz: quiz.slice(0, 4) };
+}
+
+interface AIRawQuestion {
+  type?: 'conceptual_mcq' | 'scenario' | 'sequence_order' | 'concept_match';
+  cognitiveLevel?: 'Comprehension' | 'Application' | 'Analysis';
+  prompt?: string;
+  question?: string;
+  scenarioContext?: string;
+  options?: string[];
+  correctIndex?: number;
+  items?: string[];
+  pairs?: Array<{ left: string; right: string }>;
+  explanation?: string;
+  sourceExcerpt?: string;
 }
 
 interface AIRawPayload {
   quotes?: string[];
-  questions?: {
-    question: string;
-    options: string[];
-    correctIndex: number;
-    explanation: string;
-  }[];
+  questions?: AIRawQuestion[];
 }
 
 function validateAIPayload(
@@ -397,23 +608,91 @@ function validateAIPayload(
     const validQuestions: QuizQuestion[] = [];
     for (let i = 0; i < Math.min(4, parsed.questions.length); i++) {
       const q = parsed.questions[i];
+      const promptText = (q?.prompt ?? q?.question ?? '').trim();
+      const explanationText = typeof q?.explanation === 'string' ? q.explanation.trim() : '';
+
+      // Reject empty prompts or legacy fill-in-the-blank trivia
+      if (!promptText || promptText.includes('_______') || !explanationText) {
+        continue;
+      }
+
+      const cognitiveLevel =
+        q.cognitiveLevel === 'Application' ||
+        q.cognitiveLevel === 'Analysis' ||
+        q.cognitiveLevel === 'Comprehension'
+          ? q.cognitiveLevel
+          : 'Comprehension';
+      const sourceExcerpt =
+        typeof q.sourceExcerpt === 'string' && q.sourceExcerpt.trim().length > 0
+          ? q.sourceExcerpt.trim()
+          : undefined;
+
+      if (q.type === 'sequence_order' && Array.isArray(q.items) && q.items.length >= 3) {
+        const cleanItems = q.items
+          .filter((item) => typeof item === 'string' && item.trim().length > 0)
+          .map((item) => item.trim())
+          .slice(0, 4);
+        if (cleanItems.length >= 3) {
+          validQuestions.push({
+            id: `${chapter.id}-ai-q-${i + 1}`,
+            type: 'sequence_order',
+            cognitiveLevel,
+            prompt: promptText,
+            items: cleanItems,
+            explanation: explanationText,
+            sourceExcerpt,
+          });
+        }
+        continue;
+      }
+
+      if (q.type === 'concept_match' && Array.isArray(q.pairs) && q.pairs.length >= 3) {
+        const cleanPairs = q.pairs
+          .filter(
+            (p) =>
+              p &&
+              typeof p.left === 'string' &&
+              p.left.trim().length > 0 &&
+              typeof p.right === 'string' &&
+              p.right.trim().length > 0
+          )
+          .slice(0, 3)
+          .map((p) => ({ left: p.left.trim(), right: p.right.trim() }));
+        if (cleanPairs.length === 3) {
+          validQuestions.push({
+            id: `${chapter.id}-ai-q-${i + 1}`,
+            type: 'concept_match',
+            cognitiveLevel,
+            prompt: promptText,
+            pairs: cleanPairs,
+            explanation: explanationText,
+            sourceExcerpt,
+          });
+        }
+        continue;
+      }
+
       if (
-        typeof q?.question === 'string' &&
         Array.isArray(q.options) &&
         q.options.length === 4 &&
         q.options.every((o) => typeof o === 'string' && o.trim().length > 0) &&
         typeof q.correctIndex === 'number' &&
         q.correctIndex >= 0 &&
-        q.correctIndex <= 3 &&
-        typeof q.explanation === 'string' &&
-        q.explanation.trim().length > 0
+        q.correctIndex <= 3
       ) {
         validQuestions.push({
           id: `${chapter.id}-ai-q-${i + 1}`,
-          question: q.question.trim(),
+          type: q.type === 'scenario' ? 'scenario' : 'conceptual_mcq',
+          cognitiveLevel,
+          scenarioContext:
+            typeof q.scenarioContext === 'string' && q.scenarioContext.trim().length > 0
+              ? q.scenarioContext.trim()
+              : undefined,
+          prompt: promptText,
           options: q.options.map((o) => o.trim()),
           correctIndex: q.correctIndex,
-          explanation: q.explanation.trim(),
+          explanation: explanationText,
+          sourceExcerpt,
         });
       }
     }
@@ -464,19 +743,54 @@ export async function generateAIChapterAssets(
   }
 
   const excerpt = chapter.content.slice(0, 12000);
-  const prompt = `Analyze this book chapter ("${chapter.title}" from "${bookContext.bookTitle}" by ${bookContext.author}) and return ONLY valid JSON matching this schema:
+  const prompt = `Analyze this book chapter ("${chapter.title}" from "${bookContext.bookTitle}" by ${bookContext.author}) using Bloom's Taxonomy (Application & Analysis levels).
+NEVER create fill-in-the-blank ("_______") questions or shallow vocabulary trivia.
+Return ONLY valid JSON matching this schema:
 {
   "quotes": ["verbatim impactful quote 1 (60-200 chars)", "verbatim impactful quote 2 (60-200 chars)"],
   "questions": [
     {
-      "question": "Conceptual multiple choice question",
+      "type": "scenario",
+      "cognitiveLevel": "Application",
+      "scenarioContext": "A realistic dilemma applying the chapter's principle",
+      "prompt": "Applied judgment question",
       "options": ["Option A", "Option B", "Option C", "Option D"],
       "correctIndex": 0,
-      "explanation": "Brief explanation grounded in the chapter text"
+      "explanation": "Why this choice reflects the author's principle",
+      "sourceExcerpt": "Verbatim 1-2 sentence proof from the text"
+    },
+    {
+      "type": "conceptual_mcq",
+      "cognitiveLevel": "Analysis",
+      "prompt": "Cause-and-effect or contrast analysis question",
+      "options": ["Option A", "Option B", "Option C", "Option D"],
+      "correctIndex": 1,
+      "explanation": "Analytical reasoning grounded in the chapter",
+      "sourceExcerpt": "Verbatim 1-2 sentence proof from the text"
+    },
+    {
+      "type": "sequence_order",
+      "cognitiveLevel": "Analysis",
+      "prompt": "Order these causal/narrative steps from the chapter:",
+      "items": ["Step 1", "Step 2", "Step 3"],
+      "explanation": "Why this causal progression holds",
+      "sourceExcerpt": "Verbatim 1-2 sentence proof from the text"
+    },
+    {
+      "type": "concept_match",
+      "cognitiveLevel": "Comprehension",
+      "prompt": "Pair each passage or event with its underlying principle:",
+      "pairs": [
+        { "left": "Passage/event 1", "right": "Principle 1" },
+        { "left": "Passage/event 2", "right": "Principle 2" },
+        { "left": "Passage/event 3", "right": "Principle 3" }
+      ],
+      "explanation": "How these ideas connect",
+      "sourceExcerpt": "Verbatim 1-2 sentence proof from the text"
     }
   ]
 }
-Provide exactly 2 quotes and 4 questions.
+Provide exactly 2 quotes and 4 conceptual questions (including at least 1 scenario, 1 conceptual_mcq, and 1 sequence_order or concept_match).
 
 CHAPTER TEXT:
 ${excerpt}`;
@@ -522,7 +836,7 @@ ${excerpt}`;
             {
               role: 'system',
               content:
-                'You extract verbatim quotes and write multiple-choice reading comprehension quizzes as strict JSON.',
+                'You extract verbatim quotes and write conceptual, multi-format reading comprehension quizzes (never fill-in-the-blank trivia) as strict JSON.',
             },
             { role: 'user', content: prompt },
           ],
@@ -542,7 +856,6 @@ ${excerpt}`;
       throw new Error('AI response did not match expected JSON schema.');
     }
 
-    // Backfill quotes offline if AI returned fewer than 1 quote
     if (validated.quotes.length === 0) {
       const offline = generateOfflineChapterAssets(chapter, bookContext);
       validated.quotes = offline.quotes;

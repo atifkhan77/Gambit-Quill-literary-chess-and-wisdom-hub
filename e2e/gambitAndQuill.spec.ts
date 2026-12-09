@@ -8,6 +8,61 @@ async function enterAsGuest(page: Page, path = '/') {
   }
 }
 
+async function solveBook1Chapter1Quiz(page: Page, verifyPhase8Ui = false) {
+  // Q1: Scenario
+  if (verifyPhase8Ui) {
+    await expect(page.getByTestId('scenario-context-card')).toBeVisible();
+  }
+  await page.getByTestId('quiz-option-1').click();
+  if (verifyPhase8Ui) {
+    await page.getByTestId('toggle-passage-proof').click();
+    await expect(page.getByTestId('passage-proof-content')).toBeVisible();
+  }
+  await page.getByRole('button', { name: 'Next Question' }).click();
+
+  // Q2: Conceptual MCQ -> triggers 1.5x Streak badge
+  await page.getByTestId('quiz-option-1').click();
+  if (verifyPhase8Ui) {
+    await expect(page.getByTestId('streak-badge')).toBeVisible();
+  }
+  await page.getByRole('button', { name: 'Next Question' }).click();
+
+  // Q3: Sequence Order
+  if (verifyPhase8Ui) {
+    await expect(page.getByTestId('sequence-order-container')).toBeVisible();
+  }
+  const expectedSequenceSnippets = [
+    'Claim central squares',
+    'Open bishop diagonals',
+    'Coordinate the full army',
+  ];
+  for (let targetSlot = 0; targetSlot < expectedSequenceSnippets.length - 1; targetSlot++) {
+    const snippet = expectedSequenceSnippets[targetSlot];
+    for (let currentSlot = targetSlot + 1; currentSlot < expectedSequenceSnippets.length; currentSlot++) {
+      const txt = await page.getByTestId(`sequence-item-${currentSlot}`).innerText();
+      if (txt.includes(snippet)) {
+        for (let step = currentSlot; step > targetSlot; step--) {
+          await page.getByTestId(`sequence-up-${step}`).click();
+        }
+        break;
+      }
+    }
+  }
+  await page.getByTestId('lock-order-btn').click();
+  await page.getByRole('button', { name: 'Next Question' }).click();
+
+  // Q4: Concept Match
+  if (verifyPhase8Ui) {
+    await expect(page.getByTestId('concept-match-container')).toBeVisible();
+  }
+  for (let idx = 0; idx < 3; idx++) {
+    await page.getByTestId(`match-left-${idx}`).click();
+    await page.locator(`[data-orig-right="${idx}"]`).click();
+  }
+  await page.getByTestId('check-matches-btn').click();
+  await page.getByRole('button', { name: 'View Results' }).click();
+}
+
 test.describe('Gambit & Quill E2E Suite', () => {
   test('1. Sanctuary & Initial State across all navigation tabs', async ({ page }) => {
     const pageErrors: string[] = [];
@@ -55,23 +110,16 @@ test.describe('Gambit & Quill E2E Suite', () => {
     await page.getByRole('button', { name: /Mark as Read \(\+10 Ink\)/i }).click();
     await expect(page.getByTestId('ink-balance')).toHaveText('35');
 
-    // Take Chapter Quiz (+25 Ink -> 60)
+    // Take Chapter Quiz (+35 Ink with 1.5x streak -> 70)
     await page.getByRole('button', { name: /Take Chapter Quiz/i }).click();
-    await expect(page.getByRole('heading', { name: 'Chapter Mastery Quiz' })).toBeVisible();
+    await expect(
+      page.getByRole('dialog', { name: /Chapter quiz for The Architecture of the Center/i })
+    ).toBeVisible();
 
-    const answerIndices = [1, 0, 1, 1];
-
-    for (let i = 0; i < answerIndices.length; i++) {
-      await page.getByTestId(`quiz-option-${answerIndices[i]}`).click();
-      if (i < answerIndices.length - 1) {
-        await page.getByRole('button', { name: 'Next Question' }).click();
-      } else {
-        await page.getByRole('button', { name: 'View Results' }).click();
-      }
-    }
+    await solveBook1Chapter1Quiz(page, true);
 
     await expect(page.getByRole('heading', { name: 'Chapter Mastered!' })).toBeVisible();
-    await expect(page.getByTestId('ink-balance')).toHaveText('60');
+    await expect(page.getByTestId('ink-balance')).toHaveText('70');
     await page.getByRole('button', { name: 'Return to Reader' }).click();
     await expect(page.getByText('Mastered', { exact: true }).first()).toBeVisible();
 
@@ -83,7 +131,7 @@ test.describe('Gambit & Quill E2E Suite', () => {
 
     // Reload and verify Ink & Mastered persistence
     await page.reload();
-    await expect(page.getByTestId('ink-balance')).toHaveText('60');
+    await expect(page.getByTestId('ink-balance')).toHaveText('70');
     await page.getByRole('button', { name: /Library & Reader/i }).click();
     await expect(page.getByText('1/3 Chapters Mastered')).toBeVisible();
   });
@@ -197,27 +245,19 @@ test.describe('Gambit & Quill E2E Suite', () => {
     await expect(page.getByTestId('ink-balance')).toHaveText('30');
     await expect(page.getByTestId('tactics-rating')).toHaveText('Rating: 825');
 
-    // Earn 20+ more Ink by reading + mastering Chapter 1 so we can afford Royal Parchment (50 Ink)
+    // Earn 45 Ink by mastering Chapter 1 with streak bonus (+35 Mastery + 10 Read = 75)
     await page.getByRole('button', { name: /Library & Reader/i }).click();
     await page.getByRole('button', { name: 'Start Chapter 1' }).first().click();
     await page.getByRole('button', { name: /Take Chapter Quiz/i }).click();
 
-    const answerIndices = [1, 0, 1, 1];
-    for (let i = 0; i < answerIndices.length; i++) {
-      await page.getByTestId(`quiz-option-${answerIndices[i]}`).click();
-      if (i < answerIndices.length - 1) {
-        await page.getByRole('button', { name: 'Next Question' }).click();
-      } else {
-        await page.getByRole('button', { name: 'View Results' }).click();
-      }
-    }
+    await solveBook1Chapter1Quiz(page, false);
     await page.getByRole('button', { name: 'Return to Reader' }).click();
-    await expect(page.getByTestId('ink-balance')).toHaveText('65');
+    await expect(page.getByTestId('ink-balance')).toHaveText('75');
 
     // Unlock Royal Parchment (50 Ink) on Sanctuary
     await page.getByRole('button', { name: 'Sanctuary', exact: true }).click();
     await page.getByRole('button', { name: /Unlock \(50 Ink\)/i }).click();
-    await expect(page.getByTestId('ink-balance')).toHaveText('15');
+    await expect(page.getByTestId('ink-balance')).toHaveText('25');
     await expect(page.getByRole('button', { name: 'Equipped' })).toBeVisible();
   });
 

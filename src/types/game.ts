@@ -1,10 +1,43 @@
-export interface QuizQuestion {
+export type QuizQuestionType =
+  | 'conceptual_mcq'
+  | 'scenario'
+  | 'sequence_order'
+  | 'concept_match';
+
+export interface BaseQuizQuestion {
   id: string;
-  question: string;
+  type?: QuizQuestionType;
+  cognitiveLevel?: 'Comprehension' | 'Application' | 'Analysis';
+  prompt: string;
+  question?: string; // Optional legacy alias
+  explanation: string;
+  sourceExcerpt?: string;
+}
+
+export interface ConceptualMcqQuestion extends BaseQuizQuestion {
+  type?: 'conceptual_mcq' | 'scenario';
+  scenarioContext?: string;
   options: string[];
   correctIndex: number;
-  explanation: string;
 }
+
+export interface SequenceOrderQuestion extends BaseQuizQuestion {
+  type: 'sequence_order';
+  items: string[]; // Stored in exact causal/chronological order [step1, step2, ...]
+}
+
+export interface ConceptMatchQuestion extends BaseQuizQuestion {
+  type: 'concept_match';
+  pairs: Array<{
+    left: string;
+    right: string;
+  }>;
+}
+
+export type QuizQuestion =
+  | ConceptualMcqQuestion
+  | SequenceOrderQuestion
+  | ConceptMatchQuestion;
 
 export interface Chapter {
   id: string;

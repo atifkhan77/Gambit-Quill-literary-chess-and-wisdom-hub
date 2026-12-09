@@ -119,8 +119,17 @@ describe('Seed Content Integrity', () => {
       for (const ch of book.chapters) {
         expect(ch.quiz.length).toBeGreaterThanOrEqual(3);
         for (const q of ch.quiz) {
-          expect(q.correctIndex).toBeGreaterThanOrEqual(0);
-          expect(q.correctIndex).toBeLessThan(q.options.length);
+          expect((q.prompt || q.question || '').length).toBeGreaterThan(5);
+          expect((q.prompt || q.question || '')).not.toContain('_______');
+          if (q.type === 'sequence_order') {
+            expect(q.items.length).toBeGreaterThanOrEqual(3);
+          } else if (q.type === 'concept_match') {
+            expect(q.pairs).toHaveLength(3);
+          } else {
+            expect(q.options).toHaveLength(4);
+            expect(q.correctIndex).toBeGreaterThanOrEqual(0);
+            expect(q.correctIndex).toBeLessThan(q.options.length);
+          }
         }
       }
     }

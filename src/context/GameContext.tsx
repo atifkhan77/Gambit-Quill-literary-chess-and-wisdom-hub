@@ -415,17 +415,55 @@ export function GameProvider({
   );
 
   const completeChapterQuiz = useCallback(
-    (chapterId: string, bookId: string, scorePercent: number) => {
-      const passed = scorePercent >= 70;
-      if (!passed) {
-        return { passed: false, newlyMastered: false, inkEarned: 0 };
+    (
+      chapterId: string,
+      bookId: string,
+      scorePercent: number,
+      bonusOptions?: {
+        streakBonusInk?: number;
+        wagerDeltaInk?: number;
       }
-
+    ) => {
+      const passed = scorePercent >= 70;
       const cur = playerCoreRef.current;
-      const alreadyMastered = cur.masteredChapters.includes(chapterId);
-      const alreadyRead = cur.readChapters.includes(chapterId);
       const chapter = allBooks.flatMap((b) => b.chapters).find((c) => c.id === chapterId);
       const eligible = isChapterEligibleForInk(chapter);
+      const rawStreakBonus = Math.max(0, bonusOptions?.streakBonusInk ?? 0);
+      const rawWagerDelta = bonusOptions?.wagerDeltaInk ?? 0;
+
+      if (!passed) {
+        if (eligible && rawWagerDelta !== 0) {
+          updatePlayerCore((prev) => {
+            const nextInk = Math.max(0, prev.ink + rawWagerDelta);
+            const actualDelta = nextInk - prev.ink;
+            return {
+              ...prev,
+              ink: nextInk,
+              profile: {
+                ...prev.profile,
+                inkLedger:
+                  actualDelta !== 0
+                    ? appendInkTransaction(prev.profile.inkLedger, {
+                        amount: actualDelta,
+                        reason: `Quiz Wager Settled: "${chapter?.title ?? 'Chapter'}"`,
+                      })
+                    : prev.profile.inkLedger,
+              },
+            };
+          });
+          if (rawWagerDelta < 0) {
+            pushToast(`Quiz wager lost (${rawWagerDelta} Ink)`, 'info');
+          }
+        }
+        return {
+          passed: false,
+          newlyMastered: false,
+          inkEarned: eligible ? rawWagerDelta : 0,
+        };
+      }
+
+      const alreadyMastered = cur.masteredChapters.includes(chapterId);
+      const alreadyRead = cur.readChapters.includes(chapterId);
 
       const candidateQuote = allQuotes.find(
         (q) =>
@@ -449,7 +487,9 @@ export function GameProvider({
       }
 
       const inkEarned = eligible
-        ? (alreadyMastered ? 0 : 25) + (alreadyRead ? 0 : 10)
+        ? (alreadyMastered ? 0 : 25 + rawStreakBonus) +
+          (alreadyRead ? 0 : 10) +
+          rawWagerDelta
         : 0;
 
       updatePlayerCore((prev) => {
@@ -464,24 +504,31 @@ export function GameProvider({
             ? [...prev.unlockedQuotes, unlockedQuoteId]
             : prev.unlockedQuotes;
 
-        const actualInkAdd = eligible
-          ? (prev.masteredChapters.includes(chapterId) ? 0 : 25) +
-            (prev.readChapters.includes(chapterId) ? 0 : 10)
+        const targetDelta = eligible
+          ? (prev.masteredChapters.includes(chapterId) ? 0 : 25 + rawStreakBonus) +
+            (prev.readChapters.includes(chapterId) ? 0 : 10) +
+            rawWagerDelta
           : 0;
+
+        const nextInk = Math.max(0, prev.ink + targetDelta);
+        const actualInkDelta = nextInk - prev.ink;
 
         return {
           ...prev,
-          ink: prev.ink + actualInkAdd,
+          ink: nextInk,
           readChapters: nextRead,
           masteredChapters: nextMastered,
           unlockedQuotes: nextQuotes,
           profile: {
             ...prev.profile,
             inkLedger:
-              actualInkAdd > 0
+              actualInkDelta !== 0
                 ? appendInkTransaction(prev.profile.inkLedger, {
-                    amount: actualInkAdd,
-                    reason: `Mastered Quiz: "${chapter?.title ?? 'Chapter'}"`,
+                    amount: actualInkDelta,
+                    reason:
+                      rawStreakBonus > 0
+                        ? `Mastered Quiz (Streak Bonus): "${chapter?.title ?? 'Chapter'}"`
+                        : `Mastered Quiz: "${chapter?.title ?? 'Chapter'}"`,
                   })
                 : prev.profile.inkLedger,
           },
@@ -503,6 +550,12 @@ export function GameProvider({
             inkEarned
           );
         }
+      } else if (eligible && rawWagerDelta !== 0) {
+        pushToast(
+          rawWagerDelta > 0 ? 'Confident Wager Won!' : `Confident Wager Lost (${rawWagerDelta} Ink)`,
+          rawWagerDelta > 0 ? 'earn' : 'info',
+          rawWagerDelta > 0 ? rawWagerDelta : undefined
+        );
       }
 
       return {

@@ -255,11 +255,19 @@ describe('Offline Content Generator & Anti-Farm Guardrails', () => {
     expect(assets.quiz.length).toBeGreaterThanOrEqual(3);
 
     for (const q of assets.quiz) {
-      expect(q.options).toHaveLength(4);
-      expect(new Set(q.options).size).toBe(4);
-      expect(q.correctIndex).toBeGreaterThanOrEqual(0);
-      expect(q.correctIndex).toBeLessThanOrEqual(3);
+      expect((q.prompt || q.question || '').trim().length).toBeGreaterThan(0);
+      expect(q.prompt).not.toContain('_______');
       expect(q.explanation.trim().length).toBeGreaterThan(0);
+      if (q.type === 'sequence_order') {
+        expect(q.items.length).toBeGreaterThanOrEqual(3);
+      } else if (q.type === 'concept_match') {
+        expect(q.pairs).toHaveLength(3);
+      } else {
+        expect(q.options).toHaveLength(4);
+        expect(new Set(q.options).size).toBe(4);
+        expect(q.correctIndex).toBeGreaterThanOrEqual(0);
+        expect(q.correctIndex).toBeLessThanOrEqual(3);
+      }
     }
   });
 

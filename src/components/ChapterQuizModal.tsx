@@ -1,7 +1,30 @@
-import { Award, CheckCircle2, RotateCcw, Sparkles, X, XCircle } from 'lucide-react';
+import {
+  ArrowDown,
+  ArrowUp,
+  Award,
+  BookOpen,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Flame,
+  RotateCcw,
+  Sparkles,
+  X,
+  XCircle,
+} from 'lucide-react';
 import { useState } from 'react';
 import { useGame } from '../context/useGame';
-import type { Book, Chapter } from '../types/game';
+import type { Book, Chapter, QuizQuestion } from '../types/game';
+import {
+  evaluateConceptMatch,
+  evaluateSequenceOrder,
+  getQuestionFormatLabel,
+  getShuffledOrder,
+  isConceptMatchQuestion,
+  isSequenceQuestion,
+  type ConceptMatchEvalResult,
+  type SequenceEvalResult,
+} from '../utils/quizScoring';
 
 interface ChapterQuizModalProps {
   book: Book;
@@ -9,11 +32,59 @@ interface ChapterQuizModalProps {
   onClose: () => void;
 }
 
+interface QuestionInteractiveState {
+  sequenceItems: string[];
+  shuffledRightIndices: number[];
+}
+
+function initQuestionState(q: QuizQuestion | undefined): QuestionInteractiveState {
+  if (!q) {
+    return { sequenceItems: [], shuffledRightIndices: [] };
+  }
+  if (isSequenceQuestion(q)) {
+    return {
+      sequenceItems: getShuffledOrder(q.items, true),
+      shuffledRightIndices: [],
+    };
+  }
+  if (isConceptMatchQuestion(q)) {
+    return {
+      sequenceItems: [],
+      shuffledRightIndices: getShuffledOrder(
+        q.pairs.map((_, idx) => idx),
+        true
+      ),
+    };
+  }
+  return { sequenceItems: [], shuffledRightIndices: [] };
+}
+
 export function ChapterQuizModal({ book, chapter, onClose }: ChapterQuizModalProps) {
-  const { allQuotes, completeChapterQuiz } = useGame();
+  const { allQuotes, player, activePersona, completeChapterQuiz } = useGame();
+  const questions = chapter.quiz;
+
   const [currentIndex, setCurrentIndex] = useState(0);
+  const [interactive, setInteractive] = useState<QuestionInteractiveState>(() =>
+    initQuestionState(questions[0])
+  );
+
+  // Answer states
   const [selectedOption, setSelectedOption] = useState<number | null>(null);
+  const [sequenceEval, setSequenceEval] = useState<SequenceEvalResult | null>(null);
+  const [draggedIdx, setDraggedIdx] = useState<number | null>(null);
+
+  const [selectedLeft, setSelectedLeft] = useState<number | null>(0);
+  const [matchAssignments, setMatchAssignments] = useState<Record<number, number | undefined>>({});
+  const [matchEval, setMatchEval] = useState<ConceptMatchEvalResult | null>(null);
+
+  // Proof & progression
+  const [showProof, setShowProof] = useState(false);
   const [correctCount, setCorrectCount] = useState(0);
+  const [currentStreak, setCurrentStreak] = useState(0);
+  const [bestStreak, setBestStreak] = useState(0);
+  const [wagerActive, setWagerActive] = useState(false);
+  const [wagerWon, setWagerWon] = useState<boolean | null>(null);
+
   const [finishedResult, setFinishedResult] = useState<{
     scorePercent: number;
     passed: boolean;
@@ -21,42 +92,188 @@ export function ChapterQuizModal({ book, chapter, onClose }: ChapterQuizModalPro
     inkEarned: number;
     unlockedQuoteId?: string;
     isShortExcerpt?: boolean;
+    streakBonusApplied: boolean;
+    wagerDelta: number;
   } | null>(null);
 
-  const questions = chapter.quiz;
   const activeQuestion = questions[currentIndex];
-  const hasAnswered = selectedOption !== null;
-  const isCorrect = selectedOption === activeQuestion.correctIndex;
+  const isSeq = activeQuestion ? isSequenceQuestion(activeQuestion) : false;
+  const isMatch = activeQuestion ? isConceptMatchQuestion(activeQuestion) : false;
+
+  const hasAnswered = isSeq
+    ? sequenceEval !== null
+    : isMatch
+      ? matchEval !== null
+      : selectedOption !== null;
+
+  const isCorrect = activeQuestion
+    ? isSeq
+      ? Boolean(sequenceEval?.isCorrect)
+      : isMatch
+        ? Boolean(matchEval?.isCorrect)
+        : !isSequenceQuestion(activeQuestion) &&
+          !isConceptMatchQuestion(activeQuestion) &&
+          selectedOption === activeQuestion.correctIndex
+    : false;
+
+  const isFinalQuestion = currentIndex === questions.length - 1;
+  const chapterEligibleForInk = (chapter.wordCount ?? 200) >= 150;
+  const canOfferWager =
+    isFinalQuestion &&
+    !hasAnswered &&
+    chapterEligibleForInk &&
+    player.ink >= 10 &&
+    correctCount >= 2;
+
+  const recordOutcome = (answeredCorrectly: boolean) => {
+    if (answeredCorrectly) {
+      setCorrectCount((c) => c + 1);
+      setCurrentStreak((prev) => {
+        const next = prev + 1;
+        setBestStreak((b) => Math.max(b, next));
+        return next;
+      });
+    } else {
+      setCurrentStreak(0);
+    }
+    if (isFinalQuestion && wagerActive) {
+      setWagerWon(answeredCorrectly);
+    }
+  };
 
   const handleSelectOption = (idx: number) => {
-    if (hasAnswered) return;
-    setSelectedOption(idx);
-    if (idx === activeQuestion.correctIndex) {
-      setCorrectCount((c) => c + 1);
+    if (
+      hasAnswered ||
+      !activeQuestion ||
+      isSequenceQuestion(activeQuestion) ||
+      isConceptMatchQuestion(activeQuestion)
+    ) {
+      return;
     }
+    setSelectedOption(idx);
+    recordOutcome(idx === activeQuestion.correctIndex);
+  };
+
+  const moveSequenceItem = (index: number, delta: -1 | 1) => {
+    if (hasAnswered) return;
+    const target = index + delta;
+    if (target < 0 || target >= interactive.sequenceItems.length) return;
+    setInteractive((prev) => {
+      const next = [...prev.sequenceItems];
+      [next[index], next[target]] = [next[target], next[index]];
+      return { ...prev, sequenceItems: next };
+    });
+  };
+
+  const reorderSequenceDrag = (fromIdx: number, toIdx: number) => {
+    if (hasAnswered || fromIdx === toIdx) return;
+    setInteractive((prev) => {
+      const next = [...prev.sequenceItems];
+      const [moved] = next.splice(fromIdx, 1);
+      next.splice(toIdx, 0, moved);
+      return { ...prev, sequenceItems: next };
+    });
+  };
+
+  const handleLockOrder = () => {
+    if (hasAnswered || !activeQuestion || !isSequenceQuestion(activeQuestion)) return;
+    const result = evaluateSequenceOrder(interactive.sequenceItems, activeQuestion.items);
+    setSequenceEval(result);
+    recordOutcome(result.isCorrect);
+  };
+
+  const handleSelectLeftMatch = (leftIdx: number) => {
+    if (hasAnswered) return;
+    setSelectedLeft(leftIdx);
+  };
+
+  const handleSelectRightMatch = (origRightIdx: number) => {
+    if (hasAnswered || !activeQuestion || !isConceptMatchQuestion(activeQuestion)) return;
+    const targetLeft =
+      selectedLeft !== null
+        ? selectedLeft
+        : activeQuestion.pairs.findIndex((_, idx) => matchAssignments[idx] === undefined);
+
+    if (targetLeft < 0) return;
+
+    setMatchAssignments((prev) => {
+      const updated: Record<number, number | undefined> = { ...prev };
+      // Keep 1-to-1 pairing by clearing any other left slot using this right item
+      for (const key of Object.keys(updated)) {
+        const numKey = Number(key);
+        if (updated[numKey] === origRightIdx) {
+          updated[numKey] = undefined;
+        }
+      }
+      updated[targetLeft] = origRightIdx;
+
+      // Auto-advance cursor to next unmatched left item for smooth clicking
+      const nextUnmatched = activeQuestion.pairs.findIndex(
+        (_, idx) => idx !== targetLeft && updated[idx] === undefined
+      );
+      setSelectedLeft(nextUnmatched >= 0 ? nextUnmatched : null);
+      return updated;
+    });
+  };
+
+  const allPairsLinked =
+    activeQuestion && isConceptMatchQuestion(activeQuestion)
+      ? activeQuestion.pairs.every((_, idx) => matchAssignments[idx] !== undefined)
+      : false;
+
+  const handleCheckMatches = () => {
+    if (hasAnswered || !activeQuestion || !isConceptMatchQuestion(activeQuestion) || !allPairsLinked) {
+      return;
+    }
+    const result = evaluateConceptMatch(matchAssignments, activeQuestion.pairs);
+    setMatchEval(result);
+    recordOutcome(result.isCorrect);
+  };
+
+  const resetPerQuestionUi = (nextQuestion: QuizQuestion | undefined) => {
+    setInteractive(initQuestionState(nextQuestion));
+    setSelectedOption(null);
+    setSequenceEval(null);
+    setDraggedIdx(null);
+    setSelectedLeft(0);
+    setMatchAssignments({});
+    setMatchEval(null);
+    setShowProof(false);
   };
 
   const handleNext = () => {
     if (currentIndex + 1 < questions.length) {
-      setCurrentIndex((i) => i + 1);
-      setSelectedOption(null);
+      const nextIdx = currentIndex + 1;
+      setCurrentIndex(nextIdx);
+      resetPerQuestionUi(questions[nextIdx]);
       return;
     }
 
-    const finalCorrect = correctCount;
-    const scorePercent = Math.round((finalCorrect / questions.length) * 100);
-    const result = completeChapterQuiz(chapter.id, book.id, scorePercent);
+    const scorePercent = Math.round((correctCount / questions.length) * 100);
+    const streakBonusInk = scorePercent >= 70 && bestStreak >= 2 ? 10 : 0;
+    const wagerDeltaInk = wagerActive ? (wagerWon ? 10 : -5) : 0;
+
+    const result = completeChapterQuiz(chapter.id, book.id, scorePercent, {
+      streakBonusInk,
+      wagerDeltaInk,
+    });
 
     setFinishedResult({
       scorePercent,
       ...result,
+      streakBonusApplied: streakBonusInk > 0 && result.newlyMastered && !result.isShortExcerpt,
+      wagerDelta: result.isShortExcerpt ? 0 : wagerDeltaInk,
     });
   };
 
   const handleRetry = () => {
     setCurrentIndex(0);
-    setSelectedOption(null);
+    resetPerQuestionUi(questions[0]);
     setCorrectCount(0);
+    setCurrentStreak(0);
+    setBestStreak(0);
+    setWagerActive(false);
+    setWagerWon(null);
     setFinishedResult(null);
   };
 
@@ -64,95 +281,369 @@ export function ChapterQuizModal({ book, chapter, onClose }: ChapterQuizModalPro
     ? allQuotes.find((q) => q.id === finishedResult.unlockedQuoteId)
     : undefined;
 
+  const coachReaction = isCorrect
+    ? `${activePersona.name}: "Sharp synthesis—you saw beneath the surface move to the principle guiding it."`
+    : `${activePersona.name}: "Inspect the supporting passage carefully; the chapter's logic gives the exact counter-idea."`;
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-stone-950/65 p-4 backdrop-blur-xs">
-      <div className="relative max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-3xl border border-amber-900/20 bg-[#fffcf5] p-6 shadow-2xl sm:p-8">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-stone-950/70 p-4 backdrop-blur-sm"
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Chapter quiz for ${chapter.title}`}
+    >
+      <div className="relative max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-3xl border border-amber-900/20 bg-[#fcfaf5] p-6 sm:p-8 shadow-2xl">
         <button
           type="button"
           onClick={onClose}
-          className="absolute right-5 top-5 rounded-lg p-1.5 text-stone-400 hover:bg-stone-100 hover:text-stone-700 cursor-pointer"
           aria-label="Close quiz"
+          className="absolute right-5 top-5 rounded-full p-2 text-stone-400 transition hover:bg-stone-200/70 hover:text-stone-700 cursor-pointer"
         >
           <X className="h-5 w-5" />
         </button>
 
         {!finishedResult ? (
           <div>
-            {/* Quiz Header */}
-            <div className="pr-8">
-              <span className="text-xs font-semibold uppercase tracking-widest text-amber-800">
-                {book.title} • Chapter {chapter.chapterNumber}
-              </span>
-              <h2 className="mt-1 font-display text-2xl font-bold text-stone-900">
-                Chapter Mastery Quiz
-              </h2>
-            </div>
-
-            {/* Progress Bar */}
-            <div className="mt-4">
-              <div className="flex items-center justify-between text-xs font-semibold text-stone-600 mb-1.5">
-                <span>
-                  Question {currentIndex + 1} of {questions.length}
+            {/* Header & Streak Meter */}
+            <div className="mb-5 pr-8">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-bold uppercase tracking-wider text-amber-800">
+                  Chapter {chapter.chapterNumber} • {chapter.title}
                 </span>
-                <span>Pass threshold: 70%</span>
+                {(currentStreak >= 2 || bestStreak >= 2) && (
+                  <span
+                    data-testid="streak-badge"
+                    className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-bold text-amber-900 border border-amber-300"
+                  >
+                    <Flame className="h-3.5 w-3.5 text-orange-600" />
+                    1.5x Ink Streak
+                  </span>
+                )}
               </div>
-              <div className="h-2 w-full overflow-hidden rounded-full bg-stone-200">
+
+              <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-semibold text-stone-500">
+                    Question {currentIndex + 1} of {questions.length}
+                  </span>
+                  {activeQuestion && (
+                    <span
+                      data-testid="question-format-badge"
+                      className="rounded-full border border-stone-200 bg-stone-100 px-2.5 py-0.5 text-[11px] font-semibold text-stone-700"
+                    >
+                      {getQuestionFormatLabel(activeQuestion)}
+                    </span>
+                  )}
+                </div>
+                <span className="text-xs font-semibold text-emerald-700">
+                  {correctCount} correct
+                </span>
+              </div>
+
+              <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-stone-200">
                 <div
                   className="h-full rounded-full bg-amber-700 transition-all duration-300"
-                  style={{
-                    width: `${((currentIndex + (hasAnswered ? 1 : 0)) / questions.length) * 100}%`,
-                  }}
+                  style={{ width: `${((currentIndex + 1) / questions.length) * 100}%` }}
                 />
               </div>
             </div>
 
-            {/* Question */}
-            <div className="mt-6">
-              <h3 className="font-serif text-lg font-semibold leading-snug text-stone-900">
-                {activeQuestion.question}
-              </h3>
-
-              <div className="mt-4 space-y-2.5">
-                {activeQuestion.options.map((opt, idx) => {
-                  const isThisSelected = selectedOption === idx;
-                  const isThisCorrect = idx === activeQuestion.correctIndex;
-
-                  let style =
-                    'border-stone-200 bg-white text-stone-800 hover:border-amber-600 hover:bg-amber-50/60';
-                  if (hasAnswered) {
-                    if (isThisCorrect) {
-                      style = 'border-emerald-600 bg-emerald-50 text-emerald-950 font-semibold';
-                    } else if (isThisSelected && !isThisCorrect) {
-                      style = 'border-rose-500 bg-rose-50 text-rose-950';
-                    } else {
-                      style = 'border-stone-200 bg-stone-50/70 text-stone-400';
-                    }
-                  }
-
-                  return (
-                    <button
-                      key={idx}
-                      type="button"
-                      data-testid={`quiz-option-${idx}`}
-                      disabled={hasAnswered}
-                      onClick={() => handleSelectOption(idx)}
-                      className={`flex w-full items-center justify-between gap-3 rounded-xl border px-4 py-3 text-left text-sm transition cursor-pointer disabled:cursor-default ${style}`}
-                    >
-                      <span>{opt}</span>
-                      {hasAnswered && isThisCorrect && (
-                        <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-600" />
-                      )}
-                      {hasAnswered && isThisSelected && !isThisCorrect && (
-                        <XCircle className="h-5 w-5 shrink-0 text-rose-600" />
-                      )}
-                    </button>
-                  );
-                })}
+            {/* Optional Confident Wager before Final Question */}
+            {canOfferWager && (
+              <div className="mb-4 flex items-center justify-between gap-3 rounded-2xl border border-amber-300 bg-amber-50/90 px-4 py-2.5">
+                <div>
+                  <p className="text-xs font-bold text-amber-950">
+                    Final Synthesis Wager
+                  </p>
+                  <p className="text-[11px] text-amber-800">
+                    Risk 5 Ink for a +10 Ink bonus if you answer this final challenge correctly.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  data-testid="wager-toggle"
+                  onClick={() => setWagerActive((v) => !v)}
+                  className={`shrink-0 rounded-xl px-3 py-1.5 text-xs font-bold transition cursor-pointer ${
+                    wagerActive
+                      ? 'bg-amber-800 text-amber-50 shadow-sm'
+                      : 'border border-amber-400 bg-white text-amber-900 hover:bg-amber-100'
+                  }`}
+                >
+                  {wagerActive ? 'Wager Active (+10 / -5 Ink)' : 'Wager +10 Ink'}
+                </button>
               </div>
-            </div>
+            )}
 
-            {/* Immediate Explanation Feedback */}
-            {hasAnswered && (
+            {/* Question Body */}
+            {activeQuestion && (
+              <div>
+                {!isSequenceQuestion(activeQuestion) &&
+                  !isConceptMatchQuestion(activeQuestion) &&
+                  activeQuestion.type === 'scenario' &&
+                  activeQuestion.scenarioContext && (
+                    <div
+                      data-testid="scenario-context-card"
+                      className="mb-4 rounded-2xl border border-amber-300/80 bg-amber-50/70 p-4 text-sm text-stone-800"
+                    >
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-amber-900">
+                        Scenario Dossier
+                      </span>
+                      <p className="mt-1 leading-relaxed">{activeQuestion.scenarioContext}</p>
+                    </div>
+                  )}
+
+                <h3 className="font-display text-lg sm:text-xl font-bold leading-snug text-stone-900">
+                  {activeQuestion.prompt || activeQuestion.question}
+                </h3>
+
+                {/* Format 1 & 2: Conceptual MCQ / Scenario */}
+                {!isSequenceQuestion(activeQuestion) && !isConceptMatchQuestion(activeQuestion) && (
+                  <div className="mt-4 space-y-2.5">
+                    {activeQuestion.options.map((option, idx) => {
+                      const isPicked = selectedOption === idx;
+                      const isAnswer = idx === activeQuestion.correctIndex;
+
+                      let btnStyle =
+                        'border-stone-200 bg-white text-stone-800 hover:border-amber-400 hover:bg-amber-50/50';
+                      if (hasAnswered) {
+                        if (isAnswer) {
+                          btnStyle = 'border-emerald-500 bg-emerald-50 text-emerald-950 font-medium';
+                        } else if (isPicked) {
+                          btnStyle = 'border-rose-400 bg-rose-50 text-rose-950';
+                        } else {
+                          btnStyle = 'border-stone-200 bg-stone-50 text-stone-400 opacity-75';
+                        }
+                      }
+
+                      return (
+                        <button
+                          key={`${activeQuestion.id}-opt-${idx}`}
+                          type="button"
+                          disabled={hasAnswered}
+                          onClick={() => handleSelectOption(idx)}
+                          data-testid={`quiz-option-${idx}`}
+                          className={`flex w-full items-center justify-between gap-3 rounded-2xl border p-3.5 text-left text-sm transition cursor-pointer disabled:cursor-default ${btnStyle}`}
+                        >
+                          <span className="flex items-start gap-3">
+                            <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-current/25 text-xs font-bold">
+                              {String.fromCharCode(65 + idx)}
+                            </span>
+                            <span className="leading-relaxed">{option}</span>
+                          </span>
+                          {hasAnswered && isAnswer && (
+                            <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-600" />
+                          )}
+                          {hasAnswered && isPicked && !isAnswer && (
+                            <XCircle className="h-5 w-5 shrink-0 text-rose-600" />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {/* Format 3: Sequence Order */}
+                {isSequenceQuestion(activeQuestion) && (
+                  <div className="mt-4 space-y-2.5" data-testid="sequence-order-container">
+                    <p className="text-xs text-stone-500">
+                      Use arrows or drag cards into causal order (1st to last), then lock your sequence.
+                    </p>
+                    {interactive.sequenceItems.map((itemText, idx) => {
+                      const slotCorrect = sequenceEval?.slotResults[idx];
+                      const expectedPosition = activeQuestion.items.indexOf(itemText) + 1;
+
+                      let rowStyle = 'border-stone-200 bg-white text-stone-800';
+                      if (sequenceEval) {
+                        rowStyle = slotCorrect
+                          ? 'border-emerald-500 bg-emerald-50 text-emerald-950'
+                          : 'border-rose-400 bg-rose-50 text-rose-950';
+                      }
+
+                      return (
+                        <div
+                          key={`${activeQuestion.id}-seq-${itemText}`}
+                          data-testid={`sequence-item-${idx}`}
+                          draggable={!hasAnswered}
+                          onDragStart={() => setDraggedIdx(idx)}
+                          onDragOver={(e) => e.preventDefault()}
+                          onDrop={() => {
+                            if (draggedIdx !== null) {
+                              reorderSequenceDrag(draggedIdx, idx);
+                              setDraggedIdx(null);
+                            }
+                          }}
+                          className={`flex items-center justify-between gap-3 rounded-2xl border p-3.5 text-sm transition ${rowStyle}`}
+                        >
+                          <div className="flex items-start gap-3">
+                            <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-stone-900 text-xs font-bold text-amber-100">
+                              {idx + 1}
+                            </span>
+                            <div>
+                              <p className="leading-relaxed">{itemText}</p>
+                              {sequenceEval && (
+                                <p className="mt-1 text-xs font-semibold">
+                                  {slotCorrect
+                                    ? `✓ Position ${idx + 1}`
+                                    : `✗ Expected Position ${expectedPosition}`}
+                                </p>
+                              )}
+                            </div>
+                          </div>
+
+                          {!hasAnswered && (
+                            <div className="flex shrink-0 items-center gap-1">
+                              <button
+                                type="button"
+                                data-testid={`sequence-up-${idx}`}
+                                aria-label={`Move item ${idx + 1} up`}
+                                disabled={idx === 0}
+                                onClick={() => moveSequenceItem(idx, -1)}
+                                className="rounded-lg border border-stone-200 p-1.5 text-stone-600 hover:bg-stone-100 disabled:opacity-30 cursor-pointer"
+                              >
+                                <ArrowUp className="h-4 w-4" />
+                              </button>
+                              <button
+                                type="button"
+                                data-testid={`sequence-down-${idx}`}
+                                aria-label={`Move item ${idx + 1} down`}
+                                disabled={idx === interactive.sequenceItems.length - 1}
+                                onClick={() => moveSequenceItem(idx, 1)}
+                                className="rounded-lg border border-stone-200 p-1.5 text-stone-600 hover:bg-stone-100 disabled:opacity-30 cursor-pointer"
+                              >
+                                <ArrowDown className="h-4 w-4" />
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+
+                    {!hasAnswered && (
+                      <div className="pt-2">
+                        <button
+                          type="button"
+                          data-testid="lock-order-btn"
+                          onClick={handleLockOrder}
+                          className="rounded-xl bg-amber-800 px-5 py-2 text-xs font-bold text-white transition hover:bg-amber-900 cursor-pointer"
+                        >
+                          Lock Order
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Format 4: Concept Match */}
+                {isConceptMatchQuestion(activeQuestion) && (
+                  <div className="mt-4" data-testid="concept-match-container">
+                    <p className="mb-3 text-xs text-stone-500">
+                      Click a passage on the left, then click its matching principle on the right to link pairs (1–{activeQuestion.pairs.length}).
+                    </p>
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      {/* Left Column */}
+                      <div className="space-y-2">
+                        <span className="text-[11px] font-bold uppercase tracking-wider text-stone-500">
+                          Passage / Event
+                        </span>
+                        {activeQuestion.pairs.map((pair, leftIdx) => {
+                          const assignedOrigRight = matchAssignments[leftIdx];
+                          const isSelected = selectedLeft === leftIdx && !hasAnswered;
+                          const rowOk = matchEval?.pairResults[leftIdx];
+
+                          let style =
+                            'border-stone-200 bg-white text-stone-800 hover:border-amber-400';
+                          if (matchEval) {
+                            style = rowOk
+                              ? 'border-emerald-500 bg-emerald-50 text-emerald-950'
+                              : 'border-rose-400 bg-rose-50 text-rose-950';
+                          } else if (isSelected) {
+                            style = 'border-amber-700 bg-amber-50 text-amber-950 ring-2 ring-amber-300';
+                          } else if (assignedOrigRight !== undefined) {
+                            style = 'border-sky-300 bg-sky-50/70 text-sky-950';
+                          }
+
+                          return (
+                            <button
+                              key={`${activeQuestion.id}-left-${leftIdx}`}
+                              type="button"
+                              disabled={hasAnswered}
+                              data-testid={`match-left-${leftIdx}`}
+                              onClick={() => handleSelectLeftMatch(leftIdx)}
+                              className={`flex w-full items-start gap-2.5 rounded-2xl border p-3 text-left text-xs sm:text-sm transition cursor-pointer disabled:cursor-default ${style}`}
+                            >
+                              <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-stone-900 text-[11px] font-bold text-amber-100">
+                                {leftIdx + 1}
+                              </span>
+                              <span className="leading-snug">{pair.left}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      {/* Right Column (Shuffled) */}
+                      <div className="space-y-2">
+                        <span className="text-[11px] font-bold uppercase tracking-wider text-stone-500">
+                          Underlying Principle
+                        </span>
+                        {interactive.shuffledRightIndices.map((origRightIdx, slotIdx) => {
+                          const rightText = activeQuestion.pairs[origRightIdx]?.right ?? '';
+                          const linkedLeftIdx = activeQuestion.pairs.findIndex(
+                            (_, lIdx) => matchAssignments[lIdx] === origRightIdx
+                          );
+
+                          let style =
+                            'border-stone-200 bg-white text-stone-800 hover:border-amber-400';
+                          if (matchEval && linkedLeftIdx >= 0) {
+                            style =
+                              linkedLeftIdx === origRightIdx
+                                ? 'border-emerald-500 bg-emerald-50 text-emerald-950'
+                                : 'border-rose-400 bg-rose-50 text-rose-950';
+                          } else if (linkedLeftIdx >= 0) {
+                            style = 'border-sky-400 bg-sky-50 text-sky-950';
+                          }
+
+                          return (
+                            <button
+                              key={`${activeQuestion.id}-right-${origRightIdx}`}
+                              type="button"
+                              disabled={hasAnswered}
+                              data-testid={`match-right-${slotIdx}`}
+                              data-orig-right={origRightIdx}
+                              onClick={() => handleSelectRightMatch(origRightIdx)}
+                              className={`flex w-full items-start justify-between gap-2 rounded-2xl border p-3 text-left text-xs sm:text-sm transition cursor-pointer disabled:cursor-default ${style}`}
+                            >
+                              <span className="leading-snug">{rightText}</span>
+                              {linkedLeftIdx >= 0 && (
+                                <span className="shrink-0 rounded-full bg-sky-700 px-2 py-0.5 text-[11px] font-bold text-white">
+                                  #{linkedLeftIdx + 1}
+                                </span>
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {!hasAnswered && (
+                      <div className="mt-3">
+                        <button
+                          type="button"
+                          data-testid="check-matches-btn"
+                          disabled={!allPairsLinked}
+                          onClick={handleCheckMatches}
+                          className="rounded-xl bg-amber-800 px-5 py-2 text-xs font-bold text-white transition hover:bg-amber-900 disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
+                        >
+                          Check Matches
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Immediate Explanation, Coach Reaction & Supporting Passage Proof */}
+            {hasAnswered && activeQuestion && (
               <div
                 className={`mt-5 rounded-2xl border p-4 text-sm ${
                   isCorrect
@@ -163,7 +654,38 @@ export function ChapterQuizModal({ book, chapter, onClose }: ChapterQuizModalPro
                 <p className="font-bold">
                   {isCorrect ? 'Correct!' : 'Not quite right.'}
                 </p>
-                <p className="mt-1 leading-relaxed opacity-90">{activeQuestion.explanation}</p>
+                <p className="mt-1 leading-relaxed opacity-95">{activeQuestion.explanation}</p>
+                <p className="mt-2 border-t border-current/10 pt-2 text-xs italic opacity-85">
+                  {coachReaction}
+                </p>
+
+                {activeQuestion.sourceExcerpt && (
+                  <div className="mt-3">
+                    <button
+                      type="button"
+                      data-testid="toggle-passage-proof"
+                      onClick={() => setShowProof((v) => !v)}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-current/20 bg-white/70 px-3 py-1 text-xs font-semibold transition hover:bg-white cursor-pointer"
+                    >
+                      <BookOpen className="h-3.5 w-3.5" />
+                      {showProof ? 'Hide Passage Proof' : 'View Passage Proof'}
+                      {showProof ? (
+                        <ChevronUp className="h-3.5 w-3.5" />
+                      ) : (
+                        <ChevronDown className="h-3.5 w-3.5" />
+                      )}
+                    </button>
+
+                    {showProof && (
+                      <blockquote
+                        data-testid="passage-proof-content"
+                        className="mt-2 rounded-xl border border-amber-300/70 bg-amber-50/80 p-3 font-serif text-xs sm:text-sm italic text-stone-800"
+                      >
+                        “{activeQuestion.sourceExcerpt}”
+                      </blockquote>
+                    )}
+                  </div>
+                )}
               </div>
             )}
 
@@ -210,9 +732,21 @@ export function ChapterQuizModal({ book, chapter, onClose }: ChapterQuizModalPro
               <div className="mt-5 space-y-3 text-left">
                 {finishedResult.inkEarned > 0 ? (
                   <div className="flex items-center justify-between rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3">
-                    <span className="text-sm font-semibold text-emerald-950">
-                      Mastery Reward
-                    </span>
+                    <div>
+                      <span className="text-sm font-semibold text-emerald-950">
+                        Mastery Reward
+                      </span>
+                      {(finishedResult.streakBonusApplied || finishedResult.wagerDelta !== 0) && (
+                        <p className="text-[11px] text-emerald-800">
+                          {finishedResult.streakBonusApplied ? 'Includes 1.5x Streak (+10 Ink) ' : ''}
+                          {finishedResult.wagerDelta > 0
+                            ? `• Wager Won (+${finishedResult.wagerDelta} Ink)`
+                            : finishedResult.wagerDelta < 0
+                              ? `• Wager Lost (${finishedResult.wagerDelta} Ink)`
+                              : ''}
+                        </p>
+                      )}
+                    </div>
                     <span className="inline-flex items-center gap-1 rounded-full bg-emerald-700 px-3 py-1 text-xs font-bold text-white">
                       <Sparkles className="h-3.5 w-3.5" />+{finishedResult.inkEarned} Ink
                     </span>
