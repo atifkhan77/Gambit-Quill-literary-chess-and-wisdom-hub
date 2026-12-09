@@ -8,6 +8,7 @@ import {
   ChevronLeft,
   ChevronRight,
   GraduationCap,
+  RefreshCw,
   Sparkles,
   Trash2,
   Type,
@@ -62,6 +63,7 @@ export function LibraryReader() {
     markChapterRead,
     unlockQuote,
     setReaderPreferences,
+    regenerateChapterQuiz,
     deleteCustomBook,
   } = useGame();
 
@@ -69,6 +71,7 @@ export function LibraryReader() {
   const [viewMode, setViewMode] = useState<'shelf' | 'reader'>('shelf');
   const [quizOpen, setQuizOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
+  const [regeneratingQuiz, setRegeneratingQuiz] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   const activeBook = useMemo(
@@ -531,6 +534,26 @@ export function LibraryReader() {
                 ? 'Take Practice Quiz (0 Ink)'
                 : 'Take Chapter Quiz (+25 Ink)'}
             </button>
+
+            {activeBook.source === 'custom' && (
+              <button
+                type="button"
+                data-testid="regenerate-quiz-btn"
+                disabled={regeneratingQuiz}
+                onClick={async () => {
+                  setRegeneratingQuiz(true);
+                  try {
+                    await regenerateChapterQuiz(activeBook.id, activeChapter.id);
+                  } finally {
+                    setRegeneratingQuiz(false);
+                  }
+                }}
+                className="inline-flex items-center gap-2 rounded-xl border border-amber-700/35 bg-amber-50 px-4 py-2.5 text-xs sm:text-sm font-semibold text-amber-950 transition hover:bg-amber-100 disabled:opacity-50 cursor-pointer"
+              >
+                <RefreshCw className={`h-4 w-4 ${regeneratingQuiz ? 'animate-spin' : ''}`} />
+                {regeneratingQuiz ? 'Regenerating Quiz...' : '↻ Regenerate Conceptual Quiz'}
+              </button>
+            )}
           </div>
 
           {activeChapterIndex < activeBook.chapters.length - 1 && (

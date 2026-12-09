@@ -12,6 +12,7 @@ import type {
   NavTab,
   PlayerProfile,
   PlayerState,
+  QuizQuestion,
   Quote,
   ReaderFontSize,
   ReaderPaperTheme,
@@ -25,6 +26,12 @@ import {
   getLegacyUntaggedBooks,
   saveCustomBookForUser,
 } from '../utils/bookStorage';
+import {
+  generateAIChapterAssets,
+  generateOfflineChapterAssets,
+  splitSentences,
+  stripInlineQuoteMarkers,
+} from '../utils/contentGenerator';
 import {
   appendInkTransaction,
   buildInitialPlayerStateForUser,
@@ -945,6 +952,82 @@ export function GameProvider({
     [customBooks, pushToast, selectedBookId, updatePlayerCore, user.id]
   );
 
+  const regenerateChapterQuiz = useCallback(
+    async (bookId: string, chapterId: string): Promise<QuizQuestion[] | null> => {
+      const targetBook = customBooks.find((b) => b.id === bookId);
+      const targetChapter = targetBook?.chapters.find((c) => c.id === chapterId);
+      if (!targetBook || !targetChapter) return null;
+
+      const cleanContent = stripInlineQuoteMarkers(targetChapter.content);
+      const allOtherSentences = targetBook.chapters
+        .filter((c) => c.id !== chapterId)
+        .flatMap((c) => splitSentences(c.content))
+        .slice(0, 12);
+
+      const genConfig = playerCoreRef.current.generatorConfig;
+      const assets =
+        genConfig.mode === 'ai' && genConfig.apiKey?.trim()
+          ? await generateAIChapterAssets(
+              {
+                id: targetChapter.id,
+                chapterNumber: targetChapter.chapterNumber,
+                title: targetChapter.title,
+                content: cleanContent,
+              },
+              {
+                bookId: targetBook.id,
+                bookTitle: targetBook.title,
+                author: targetBook.author,
+                otherChapterSentences: allOtherSentences,
+              },
+              genConfig
+            )
+          : generateOfflineChapterAssets(
+              {
+                id: targetChapter.id,
+                chapterNumber: targetChapter.chapterNumber,
+                title: targetChapter.title,
+                content: cleanContent,
+              },
+              {
+                bookId: targetBook.id,
+                bookTitle: targetBook.title,
+                author: targetBook.author,
+                otherChapterSentences: allOtherSentences,
+              }
+            );
+
+      const updatedBook: Book = {
+        ...targetBook,
+        chapters: targetBook.chapters.map((c) =>
+          c.id === chapterId ? { ...c, quiz: assets.quiz } : c
+        ),
+      };
+
+      try {
+        await saveCustomBookForUser(updatedBook, user.id);
+      } catch {
+        pushToast('Updated quiz in memory; could not persist to IndexedDB.', 'info');
+      }
+
+      setCustomBooks((prev) =>
+        prev.map((b) => (b.id === updatedBook.id ? updatedBook : b))
+      );
+
+      if (assets.usedFallback) {
+        pushToast(
+          `AI unavailable (${assets.errorMessage ?? 'fallback'}) — regenerated conceptual quiz offline.`,
+          'info'
+        );
+      } else {
+        pushToast(`Conceptual quiz regenerated for "${targetChapter.title}"!`, 'unlock');
+      }
+
+      return assets.quiz;
+    },
+    [customBooks, pushToast, user.id]
+  );
+
   const updateGeneratorConfig = useCallback(
     (config: GeneratorConfig) => {
       updatePlayerCore((prev) => ({
@@ -1013,6 +1096,7 @@ export function GameProvider({
     updateProfile,
     restoreProfileBackup,
     importCustomBook,
+    regenerateChapterQuiz,
     deleteCustomBook,
     updateGeneratorConfig,
     resetAllProgress,

@@ -36,8 +36,12 @@ const REFLECTIVE_MARKERS = [
 const PRINCIPLE_MARKERS =
   /\b(must|should|never|always|key is|true strength|wisdom|discipline|patience|composure|strategy|principle|focus|observe|requires)\b/i;
 
-function splitSentences(text: string): string[] {
-  const cleaned = text.replace(/\s+/g, ' ').trim();
+export function stripInlineQuoteMarkers(text: string): string {
+  return text.replace(/\[\[quote:[^|\]]+\|([^\]]+)\]\]/g, '$1');
+}
+
+export function splitSentences(text: string): string[] {
+  const cleaned = stripInlineQuoteMarkers(text).replace(/\s+/g, ' ').trim();
   if (!cleaned) return [];
   return cleaned
     .split(/(?<=[.!?])\s+/)

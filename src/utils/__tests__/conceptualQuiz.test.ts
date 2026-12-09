@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { BOOKS } from '../../data/seedData';
+import type { Book } from '../../types/game';
+import {
+  getAllCustomBooks,
+  getCustomBooksForUser,
+  needsConceptualQuizUpgrade,
+  resetMemoryBookStoreForTests,
+  saveCustomBookForUser,
+} from '../bookStorage';
 import { generateOfflineChapterAssets } from '../contentGenerator';
 import {
   evaluateConceptMatch,
@@ -129,5 +137,75 @@ describe('Phase 8 Conceptual Multi-Format Quiz Engine', () => {
         explanation: 'e',
       })
     ).toBe('Analysis • Sequence Order');
+  });
+
+  it('auto-upgrades legacy custom books with fill-in-the-blank quizzes when loaded via bookStorage', async () => {
+    resetMemoryBookStoreForTests();
+
+    const chapterContent = `True composure begins inside the quiet mind because hurried reactions always cloud strategic sight. However, patient observation reveals hidden tactical patterns across every corner of the board. You must fortify your center before launching a flank assault so that your pieces remain harmonized. Therefore, disciplined preparation consistently defeats reckless improvisation.`;
+
+    const legacyBook: Book = {
+      id: 'legacy-custom-1',
+      title: 'Legacy Custom Manuscript',
+      author: 'Old Importer',
+      coverAccentColor: '#7c2d12',
+      genre: 'Imported Edition',
+      description: 'Legacy custom book with cloze quiz',
+      source: 'custom',
+      ownerUserId: 'guest-legacy-user',
+      importedAt: 1700000000000,
+      chapters: [
+        {
+          id: 'legacy-ch-1',
+          chapterNumber: 1,
+          title: 'On Steady Attention',
+          content: chapterContent,
+          featuredQuoteIds: ['legacy-q-1'],
+          wordCount: 55,
+          quiz: [
+            {
+              id: 'legacy-cloze-1',
+              prompt: 'Complete this passage: "True composure begins inside the _______ mind."',
+              question: 'Complete this passage: "True composure begins inside the _______ mind."',
+              options: ['quiet', 'noisy', 'broken', 'late'],
+              correctIndex: 0,
+              explanation: 'Old cloze trivia question',
+            },
+          ],
+        },
+      ],
+    };
+
+    expect(needsConceptualQuizUpgrade(legacyBook)).toBe(true);
+    await saveCustomBookForUser(legacyBook, 'guest-legacy-user');
+
+    // Loading via getCustomBooksForUser auto-upgrades & persists
+    const loadedForUser = await getCustomBooksForUser('guest-legacy-user');
+    expect(loadedForUser).toHaveLength(1);
+    const upgraded = loadedForUser[0];
+
+    expect(upgraded.id).toBe('legacy-custom-1');
+    expect(upgraded.chapters[0].id).toBe('legacy-ch-1');
+    expect(upgraded.chapters[0].content).toBe(chapterContent);
+    expect(needsConceptualQuizUpgrade(upgraded)).toBe(false);
+    expect(upgraded.chapters[0].quiz.length).toBeGreaterThanOrEqual(3);
+
+    const formats = new Set(upgraded.chapters[0].quiz.map((q) => q.type ?? 'conceptual_mcq'));
+    expect(
+      formats.has('scenario') ||
+        formats.has('conceptual_mcq') ||
+        formats.has('sequence_order') ||
+        formats.has('concept_match')
+    ).toBe(true);
+
+    for (const q of upgraded.chapters[0].quiz) {
+      expect(q.cognitiveLevel).toBeDefined();
+      expect(JSON.stringify(q)).not.toContain('_______');
+    }
+
+    // Subsequent load via getAllCustomBooks returns the already-upgraded book without needing migration
+    const loadedAll = await getAllCustomBooks();
+    expect(loadedAll).toHaveLength(1);
+    expect(needsConceptualQuizUpgrade(loadedAll[0])).toBe(false);
   });
 });

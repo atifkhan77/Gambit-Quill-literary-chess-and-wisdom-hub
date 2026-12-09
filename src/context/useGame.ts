@@ -8,6 +8,7 @@ import type {
   NavTab,
   PlayerProfile,
   PlayerState,
+  QuizQuestion,
   Quote,
   ReaderFontSize,
   ReaderPaperTheme,
@@ -78,6 +79,7 @@ export interface GameContextValue {
   ) => void;
   restoreProfileBackup: (rawJson: string) => boolean;
   importCustomBook: (book: Book, quotes: Quote[]) => Promise<boolean>;
+  regenerateChapterQuiz: (bookId: string, chapterId: string) => Promise<QuizQuestion[] | null>;
   deleteCustomBook: (bookId: string) => void;
   updateGeneratorConfig: (config: GeneratorConfig) => void;
   resetAllProgress: () => void;

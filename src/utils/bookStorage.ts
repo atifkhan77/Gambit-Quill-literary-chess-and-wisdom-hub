@@ -1,5 +1,10 @@
 import { supabase } from '../lib/supabaseClient';
 import type { Book, Chapter, Quote } from '../types/game';
+import {
+  generateOfflineChapterAssets,
+  splitSentences,
+  stripInlineQuoteMarkers,
+} from './contentGenerator';
 
 const DB_NAME = 'gambit_and_quill_books_v1';
 const DB_VERSION = 1;
@@ -97,6 +102,95 @@ async function deleteBookFromIndexedDb(bookId: string): Promise<void> {
   });
 }
 
+function chapterNeedsConceptualUpgrade(ch: Chapter): boolean {
+  if (!Array.isArray(ch.quiz) || ch.quiz.length === 0) return true;
+  return ch.quiz.some((q) => {
+    const text = q.prompt || q.question || '';
+    return !q.cognitiveLevel || text.includes('_______');
+  });
+}
+
+export function needsConceptualQuizUpgrade(book: Book): boolean {
+  if (!Array.isArray(book.chapters) || book.chapters.length === 0) return false;
+  return book.chapters.some(chapterNeedsConceptualUpgrade);
+}
+
+export function upgradeBookConceptualQuizzes(book: Book): Book {
+  if (!needsConceptualQuizUpgrade(book)) return book;
+
+  const allBookSentences = book.chapters.flatMap((ch) => splitSentences(ch.content));
+
+  const upgradedChapters: Chapter[] = book.chapters.map((ch) => {
+    if (!chapterNeedsConceptualUpgrade(ch)) return ch;
+
+    const cleanContent = stripInlineQuoteMarkers(ch.content);
+    const otherSentences = allBookSentences
+      .filter((s) => !cleanContent.includes(s))
+      .slice(0, 12);
+
+    const assets = generateOfflineChapterAssets(
+      {
+        id: ch.id,
+        chapterNumber: ch.chapterNumber,
+        title: ch.title,
+        content: cleanContent,
+      },
+      {
+        bookId: book.id,
+        bookTitle: book.title,
+        author: book.author,
+        otherChapterSentences: otherSentences,
+      }
+    );
+
+    return {
+      ...ch,
+      quiz: assets.quiz,
+    };
+  });
+
+  return {
+    ...book,
+    chapters: upgradedChapters,
+  };
+}
+
+async function persistUpgradedBook(book: Book, userId?: string): Promise<void> {
+  await putBookToIndexedDb(book);
+
+  if (supabase && userId && !userId.startsWith('guest-')) {
+    try {
+      await supabase
+        .from('user_books')
+        .update({ chapters: book.chapters })
+        .eq('id', book.id)
+        .eq('user_id', userId);
+    } catch {
+      // Offline resilient: local IndexedDB copy is already upgraded
+    }
+  }
+}
+
+/**
+ * Loads all stored custom books (auto-upgrading any legacy pre-Phase-8 quizzes once).
+ */
+export async function getAllCustomBooks(): Promise<Book[]> {
+  const allLocal = await readAllRawFromIndexedDb();
+  const upgradedList: Book[] = [];
+
+  for (const book of allLocal) {
+    if (needsConceptualQuizUpgrade(book)) {
+      const upgraded = upgradeBookConceptualQuizzes(book);
+      await persistUpgradedBook(upgraded, upgraded.ownerUserId);
+      upgradedList.push(upgraded);
+    } else {
+      upgradedList.push(book);
+    }
+  }
+
+  return upgradedList.sort((a, b) => (a.importedAt ?? 0) - (b.importedAt ?? 0));
+}
+
 /**
  * Strictly returns ONLY custom books owned by `userId`.
  */
@@ -141,9 +235,18 @@ export async function getCustomBooksForUser(userId: string): Promise<Book[]> {
     }
   }
 
-  return Array.from(userBooksMap.values()).sort(
-    (a, b) => (a.importedAt ?? 0) - (b.importedAt ?? 0)
-  );
+  const finalBooks: Book[] = [];
+  for (const book of userBooksMap.values()) {
+    if (needsConceptualQuizUpgrade(book)) {
+      const upgraded = upgradeBookConceptualQuizzes(book);
+      await persistUpgradedBook(upgraded, userId);
+      finalBooks.push(upgraded);
+    } else {
+      finalBooks.push(book);
+    }
+  }
+
+  return finalBooks.sort((a, b) => (a.importedAt ?? 0) - (b.importedAt ?? 0));
 }
 
 /**
