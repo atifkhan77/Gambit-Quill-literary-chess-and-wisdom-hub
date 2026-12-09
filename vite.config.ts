@@ -3,8 +3,15 @@ import tailwindcss from '@tailwindcss/vite';
 import { defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
+const basePath =
+  process.env.VITE_BASE_PATH ||
+  (process.env.GITHUB_ACTIONS === 'true'
+    ? '/Gambit-Quill-literary-chess-and-wisdom-hub/'
+    : '/');
+
 // https://vite.dev/config/
 export default defineConfig({
+  base: basePath,
   plugins: [
     react(),
     tailwindcss(),
@@ -23,8 +30,8 @@ export default defineConfig({
         background_color: '#1c1917',
         display: 'standalone',
         icons: [
-          { src: '/icon-192.png', sizes: '192x192', type: 'image/png' },
-          { src: '/icon-512.png', sizes: '512x512', type: 'image/png' },
+          { src: 'icon-192.png', sizes: '192x192', type: 'image/png' },
+          { src: 'icon-512.png', sizes: '512x512', type: 'image/png' },
         ],
       },
     }),
