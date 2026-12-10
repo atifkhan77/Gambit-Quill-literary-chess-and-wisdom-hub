@@ -152,11 +152,10 @@ export function SanctuaryDashboard() {
             <button
               type="button"
               onClick={() => toggleFavoriteQuote(quoteOfTheDay.id)}
-              className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition cursor-pointer ${
-                isFav
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition cursor-pointer ${isFav
                   ? 'border-rose-200 bg-rose-50 text-rose-700'
                   : 'border-stone-200 bg-white text-stone-600 hover:bg-stone-50'
-              }`}
+                }`}
             >
               <Heart className={`h-3.5 w-3.5 ${isFav ? 'fill-rose-500 text-rose-500' : ''}`} />
               <span>{isFav ? 'Favorited' : 'Favorite'}</span>
@@ -338,11 +337,10 @@ export function SanctuaryDashboard() {
             return (
               <div
                 key={theme.id}
-                className={`flex flex-col justify-between rounded-2xl border p-4 transition ${
-                  isActive
+                className={`flex flex-col justify-between rounded-2xl border p-4 transition ${isActive
                     ? 'border-amber-700 bg-amber-50/50 ring-1 ring-amber-700/30'
                     : 'border-stone-200 bg-stone-50/40'
-                }`}
+                  }`}
               >
                 <div>
                   <div className="flex items-center justify-between gap-2">
@@ -380,23 +378,22 @@ export function SanctuaryDashboard() {
                   type="button"
                   onClick={() => void unlockAndSelectTheme(theme.id)}
                   disabled={isActive || (!isUnlocked && player.ink < theme.cost)}
-                  className={`mt-4 w-full rounded-xl px-3 py-2 text-xs font-semibold transition cursor-pointer disabled:cursor-not-allowed ${
-                    isActive
+                  className={`mt-4 w-full rounded-xl px-3 py-2 text-xs font-semibold transition cursor-pointer disabled:cursor-not-allowed ${isActive
                       ? 'bg-amber-800/15 text-amber-900'
                       : isUnlocked
-                      ? 'bg-stone-900 text-white hover:bg-stone-800'
-                      : player.ink >= theme.cost
-                      ? 'bg-amber-700 text-white hover:bg-amber-800'
-                      : 'bg-stone-200 text-stone-500'
-                  }`}
+                        ? 'bg-stone-900 text-white hover:bg-stone-800'
+                        : player.ink >= theme.cost
+                          ? 'bg-amber-700 text-white hover:bg-amber-800'
+                          : 'bg-stone-200 text-stone-500'
+                    }`}
                 >
                   {isActive
                     ? 'Equipped'
                     : isUnlocked
-                    ? 'Equip Theme'
-                    : player.ink >= theme.cost
-                    ? `Unlock (${theme.cost} Ink)`
-                    : `Need ${theme.cost} Ink`}
+                      ? 'Equip Theme'
+                      : player.ink >= theme.cost
+                        ? `Unlock (${theme.cost} Ink)`
+                        : `Need ${theme.cost} Ink`}
                 </button>
               </div>
             );
@@ -410,7 +407,7 @@ export function SanctuaryDashboard() {
           <button
             type="button"
             onClick={() => setConfirmReset(true)}
-            className="inline-flex items-center gap-1.5 text-xs text-stone-600 hover:text-stone-800 cursor-pointer"
+            className="inline-flex items-center gap-1.5 text-xs text-stone-400 hover:text-stone-600 cursor-pointer"
           >
             <RotateCcw className="h-3.5 w-3.5" />
             <span>Reset saved progress</span>

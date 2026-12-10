@@ -1,5 +1,5 @@
 import { Feather, Loader2 } from 'lucide-react';
-import { lazy, Suspense, useEffect } from 'react';
+import { lazy, Suspense } from 'react';
 import { AuthScreen } from './components/AuthScreen';
 import { Navbar } from './components/Navbar';
 import { AuthProvider } from './context/AuthContext';
@@ -34,26 +34,6 @@ function TabLoadingFallback() {
 
 function MainView() {
   const { activeTab } = useGame();
-
-  // Warm lightweight tab chunks once idle so instant offline tab switches never fail
-  useEffect(() => {
-    const warmTabs = () => {
-      void import('./components/ChessArena');
-      void import('./components/LibraryReader');
-      void import('./components/TacticsTrainer');
-      void import('./components/QuoteVault');
-    };
-    const win = window as Window & {
-      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
-      cancelIdleCallback?: (id: number) => void;
-    };
-    if (typeof win.requestIdleCallback === 'function') {
-      const id = win.requestIdleCallback(warmTabs, { timeout: 1500 });
-      return () => win.cancelIdleCallback?.(id);
-    }
-    const timer = window.setTimeout(warmTabs, 300);
-    return () => window.clearTimeout(timer);
-  }, []);
 
   return (
     <div className="min-h-screen bg-[#faf6ef] text-[#2c221b] flex flex-col">

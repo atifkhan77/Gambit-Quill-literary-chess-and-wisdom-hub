@@ -147,5 +147,22 @@ describe('Security, Password Hashing, Key Isolation & Ink Outbox', () => {
 
     expect(rollbackSql).toContain('drop function if exists public.report_match');
     expect(rollbackSql).toContain('drop table if exists public.ink_ledger');
+
+    const fix0003Sql = readFileSync(
+      resolve(process.cwd(), 'supabase/migrations/0003_fixes.sql'),
+      'utf-8'
+    );
+    const rollback0003Sql = readFileSync(
+      resolve(process.cwd(), 'supabase/migrations/0003_fixes.rollback.sql'),
+      'utf-8'
+    );
+
+    expect(fix0003Sql).toContain('if v_amount > 0 and v_claimable then');
+    expect(fix0003Sql).toContain('and r.client_claimable');
+    expect(fix0003Sql).toContain('create or replace function public.handle_new_user');
+    expect(fix0003Sql).toContain("v_name := 'reader_' ||");
+    expect(fix0003Sql).toContain('char_length(v_name) < 3');
+    expect(rollback0003Sql).toContain('create or replace function private.credit_ink');
+    expect(rollback0003Sql).toContain('create or replace function public.handle_new_user');
   });
 });

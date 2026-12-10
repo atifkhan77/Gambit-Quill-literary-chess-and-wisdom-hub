@@ -89,11 +89,11 @@ test.describe('Phase 5 & 6: Real-Time Two-Tab Multiplayer, Seat Lock & Guest Ink
     await expect(guestPage.getByRole('button', { name: 'Moves (2)' })).toBeVisible();
 
     // Continue with 2. Nf3 Nc6
-    await hostPage.getByRole('button', { name: 'Online Square g1 White knight' }).click();
+    await hostPage.getByRole('button', { name: 'Online Square g1 White n' }).click();
     await hostPage.getByRole('button', { name: 'Online Square f3' }).click();
     await expect(guestPage.getByRole('button', { name: 'Moves (3)' })).toBeVisible();
 
-    await guestPage.getByRole('button', { name: 'Online Square b8 Black knight' }).click();
+    await guestPage.getByRole('button', { name: 'Online Square b8 Black n' }).click();
     await guestPage.getByRole('button', { name: 'Online Square c6' }).click();
     await expect(hostPage.getByRole('button', { name: 'Moves (4)' })).toBeVisible();
 

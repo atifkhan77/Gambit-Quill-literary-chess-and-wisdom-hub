@@ -148,11 +148,10 @@ export function TacticsTrainer() {
               </h1>
             </div>
             <span
-              className={`rounded-full px-3 py-1 text-xs font-semibold ${
-                turn === 'w'
-                  ? 'border border-stone-300 bg-stone-100 text-stone-800'
-                  : 'bg-stone-900 text-amber-50'
-              }`}
+              className={`rounded-full px-3 py-1 text-xs font-semibold ${turn === 'w'
+                ? 'border border-stone-300 bg-stone-100 text-stone-800'
+                : 'bg-stone-900 text-amber-50'
+                }`}
             >
               {turn === 'w' ? 'White to Play' : 'Black to Play'}
             </span>
@@ -213,9 +212,8 @@ export function TacticsTrainer() {
                           ? activeTheme.lightSquare
                           : activeTheme.darkSquare,
                       }}
-                      className={`relative flex items-center justify-center cursor-pointer ${
-                        isHint ? 'animate-hint-square z-10' : ''
-                      }`}
+                      className={`relative flex items-center justify-center cursor-pointer ${isHint ? 'animate-hint-square z-10' : ''
+                        }`}
                     >
                       {isSelected && (
                         <div className="pointer-events-none absolute inset-0 bg-amber-500/45 ring-2 ring-inset ring-amber-700" />
@@ -271,7 +269,7 @@ export function TacticsTrainer() {
 
           <div className="sr-only" aria-live="polite" data-testid="tactics-live-announcer">
             {status === 'solved'
-              ? `Solution found! ${activePuzzle.explanation}`
+              ? `Tactic solved! ${activePuzzle.explanation}`
               : status === 'wrong'
                 ? 'Not the strongest move. Look for checks, captures, or undefended pieces.'
                 : `${turn === 'w' ? 'White' : 'Black'} to play for ${activePuzzle.title}.`}
@@ -425,11 +423,10 @@ export function TacticsTrainer() {
                     key={p.id}
                     type="button"
                     onClick={() => selectPuzzle(idx)}
-                    className={`flex w-full items-center justify-between rounded-xl border px-3 py-2 text-left text-xs transition cursor-pointer ${
-                      active
-                        ? 'border-stone-900 bg-stone-900 text-amber-50'
-                        : 'border-stone-100 bg-stone-50/70 text-stone-800 hover:bg-amber-50/60'
-                    }`}
+                    className={`flex w-full items-center justify-between rounded-xl border px-3 py-2 text-left text-xs transition cursor-pointer ${active
+                      ? 'border-stone-900 bg-stone-900 text-amber-50'
+                      : 'border-stone-100 bg-stone-50/70 text-stone-800 hover:bg-amber-50/60'
+                      }`}
                   >
                     <span className="truncate font-semibold">
                       {idx + 1}. {p.title}

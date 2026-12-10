@@ -22,9 +22,9 @@ Live deployment: https://atifkhan77.github.io/Gambit-Quill-literary-chess-and-wi
 ### Local / Guest Mode vs. Cloud Accounts
 - **Profiles on this device (no Supabase env configured):** Email/password accounts stored on this browser use PBKDF2-SHA256 (`310,000` iterations + random salt) via Web Crypto and per-user `localStorage` / IndexedDB namespacing (`gambit_and_quill_player_<userId>`). Because local client storage can be inspected or modified in DevTools on the user's own machine, local accounts earn `0` Ink in online multiplayer matches.
 - **Supabase Cloud Mode (`VITE_SUPABASE_URL` + `VITE_SUPABASE_ANON_KEY`):**
-  - Economy state is server-authoritative via an append-only `ink_ledger`, `reward_rules`, `shop_items`, and mutual two-player `match_reports` (`supabase/schema.sql` and `supabase/migrations/0002_ink_ledger.sql`).
+  - Economy state is server-authoritative via an append-only `ink_ledger`, `reward_rules`, `shop_items`, and mutual two-player `match_reports` (`supabase/schema.sql`, `supabase/migrations/0002_ink_ledger.sql`, and `supabase/migrations/0003_fixes.sql`).
   - Client `UPDATE` privileges on balance and unlock columns are revoked (`grant update (...)` restricts direct client updates to profile display fields and reading progress only).
-  - Rewards and purchases execute via `award_ink`, `spend_ink`, and `report_match` RPCs (`min_plies = 20`, 3 rewarded matches per opponent pair per 24h, `400` Ink daily cap), queued offline in an IndexedDB outbox when disconnected.
+  - Rewards and purchases execute via `award_ink`, `spend_ink`, and `report_match` RPCs (`min_plies = 20`, 3 rewarded matches per opponent pair per 24h, `400` Ink daily cap across `client_claimable` events), queued offline in an IndexedDB outbox when disconnected.
 - **Backup JSON Imports:** Validated strictly via Zod; `geminiApiKey` is stripped on export and ignored on import. Economy fields (`ink`, themes, personas, ratings) cannot be minted into existing local profiles or cloud accounts.
 - **BYOK Gemini Keys:** Kept in `sessionStorage` by default (optional persistent storage on explicit opt-in) and sent exclusively in the `x-goog-api-key` request header.
 
@@ -43,7 +43,7 @@ Copy `.env.example` to `.env.local` if connecting cloud services:
 | `VITE_TURN_CREDENTIALS_URL` | No | HTTPS endpoint returning `{ "iceServers": [...] }` for strict-NAT WebRTC relay |
 | `VITE_GEMINI_MODEL` | No | Override Gemini model ID for BYOK quiz generation (defaults to `gemini-2.5-flash`) |
 
-> **Database migration note:** Apply `supabase/migrations/0002_ink_ledger.sql` in a staging/production SQL environment **after** shipping the RPC-calling client bundle. A matching down-script exists at `supabase/migrations/0002_ink_ledger.rollback.sql`.
+> **Database migration note:** Apply `supabase/migrations/0002_ink_ledger.sql` followed by `supabase/migrations/0003_fixes.sql` in a staging/production SQL environment **after** shipping the RPC-calling client bundle. Matching down-scripts exist at `supabase/migrations/0002_ink_ledger.rollback.sql` and `supabase/migrations/0003_fixes.rollback.sql`.
 
 ## Verification
 

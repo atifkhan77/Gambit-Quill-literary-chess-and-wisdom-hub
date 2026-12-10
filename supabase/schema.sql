@@ -1,4 +1,4 @@
--- Gambit & Quill — Complete Schema (includes 0002 Server-Authoritative Ink Ledger & Match Reports)
+-- Gambit & Quill — Complete Schema (includes 0002 & 0003 Server-Authoritative Ink Ledger & Signup Fixes)
 
 -- 1. Player Profiles Table
 create table public.player_profiles (
@@ -198,27 +198,30 @@ set search_path = public
 as $$
 declare
   v_amount integer;
-  v_today  integer;
+  v_claimable boolean;
+  v_today integer;
   c_daily_cap constant integer := 400;
 begin
-  select amount into v_amount from public.reward_rules where event_type = p_event;
+  select amount, client_claimable into v_amount, v_claimable
+    from public.reward_rules where event_type = p_event;
   if v_amount is null then
     raise exception 'Unknown reward event %', p_event;
   end if;
 
-  if v_amount > 0 then
-    select coalesce(sum(amount), 0) into v_today
-      from public.ink_ledger
-     where user_id = p_uid
-       and amount > 0
-       and created_at > now() - interval '24 hours';
+  if v_amount = 0 then
+    return false;
+  end if;
+
+  if v_amount > 0 and v_claimable then
+    select coalesce(sum(l.amount), 0) into v_today
+      from public.ink_ledger l
+      join public.reward_rules r on r.event_type = l.event_type and r.client_claimable
+     where l.user_id = p_uid
+       and l.amount > 0
+       and l.created_at > now() - interval '24 hours';
     if v_today + v_amount > c_daily_cap then
       return false;
     end if;
-  end if;
-
-  if v_amount = 0 then
-    return false;
   end if;
 
   insert into public.ink_ledger (user_id, amount, event_type, ref_id)
@@ -423,11 +426,22 @@ language plpgsql
 security definer
 set search_path = public
 as $$
+declare
+  v_name text;
 begin
+  v_name := coalesce(
+    nullif(trim(new.raw_user_meta_data->>'username'), ''),
+    split_part(coalesce(new.email, ''), '@', 1)
+  );
+  v_name := trim(left(regexp_replace(v_name, '\s+', ' ', 'g'), 24));
+  if char_length(v_name) < 3 then
+    v_name := 'reader_' || left(replace(new.id::text, '-', ''), 6);
+  end if;
+
   insert into public.player_profiles (user_id, username, avatar_id)
   values (
     new.id,
-    coalesce(nullif(trim(new.raw_user_meta_data->>'username'), ''), split_part(new.email, '@', 1)),
+    v_name,
     coalesce(nullif(trim(new.raw_user_meta_data->>'avatar_id'), ''), 'quill')
   );
 

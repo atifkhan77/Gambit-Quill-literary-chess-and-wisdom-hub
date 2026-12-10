@@ -166,7 +166,7 @@ export function GameReviewModal({ moves, onClose }: GameReviewModalProps) {
                 data-testid="black-accuracy"
                 className="rounded-2xl border border-stone-200 bg-stone-900 p-4 text-amber-50 shadow-xs"
               >
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-amber-200">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-amber-200/75">
                   Black Accuracy
                 </span>
                 <p className="mt-1 font-display text-2xl font-bold text-white">
@@ -190,9 +190,8 @@ export function GameReviewModal({ moves, onClose }: GameReviewModalProps) {
                     </span>
                   </div>
                   <span
-                    className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
-                      BADGE_STYLE[activePly.classification]
-                    }`}
+                    className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${BADGE_STYLE[activePly.classification]
+                      }`}
                   >
                     {activePly.classification}
                   </span>
@@ -215,22 +214,20 @@ export function GameReviewModal({ moves, onClose }: GameReviewModalProps) {
                         key={ply.plyIndex}
                         type="button"
                         onClick={() => setCursor(ply.plyIndex)}
-                        className={`flex items-center justify-between rounded-lg border px-2.5 py-1.5 text-left transition cursor-pointer ${
-                          isCurrent
-                            ? 'border-stone-900 bg-stone-900 text-amber-50'
-                            : 'border-stone-100 bg-stone-50/70 text-stone-800 hover:bg-amber-50'
-                        }`}
+                        className={`flex items-center justify-between rounded-lg border px-2.5 py-1.5 text-left transition cursor-pointer ${isCurrent
+                          ? 'border-stone-900 bg-stone-900 text-amber-50'
+                          : 'border-stone-100 bg-stone-50/70 text-stone-800 hover:bg-amber-50'
+                          }`}
                       >
                         <span className="font-mono font-semibold">
                           {ply.moveNumber}
                           {ply.color === 'w' ? '.' : '...'} {ply.san}
                         </span>
                         <span
-                          className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
-                            isCurrent
-                              ? 'bg-white/15 text-amber-200'
-                              : BADGE_STYLE[ply.classification]
-                          }`}
+                          className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${isCurrent
+                            ? 'bg-white/15 text-amber-200'
+                            : BADGE_STYLE[ply.classification]
+                            }`}
                         >
                           {ply.classification}
                         </span>

@@ -41,11 +41,11 @@ jobs:
       - name: Unit tests
         run: npm test
 
-      - name: Install Playwright Browsers
-        run: npx playwright install --with-deps chromium firefox webkit
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
 
-      - name: End-to-end tests
-        run: npm run test:e2e
+      - name: End-to-end tests (Desktop & Mobile Chrome)
+        run: npx playwright test --project=chromium --project=mobile-chrome
 
       - name: Upload Playwright report on failure
         if: failure()

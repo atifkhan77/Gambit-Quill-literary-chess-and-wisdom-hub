@@ -332,11 +332,10 @@ export function MultiplayerArena({
                       key={preset.id}
                       type="button"
                       onClick={() => setSelectedTimeControl(preset)}
-                      className={`rounded-xl border px-3 py-2 text-left text-xs font-semibold transition cursor-pointer ${
-                        selectedTimeControl.id === preset.id
+                      className={`rounded-xl border px-3 py-2 text-left text-xs font-semibold transition cursor-pointer ${selectedTimeControl.id === preset.id
                           ? 'border-amber-700 bg-amber-50 text-amber-950'
                           : 'border-stone-200 bg-white text-stone-700 hover:bg-stone-50'
-                      }`}
+                        }`}
                     >
                       {preset.label}
                     </button>
@@ -354,11 +353,10 @@ export function MultiplayerArena({
                       key={pref}
                       type="button"
                       onClick={() => setHostColorPref(pref)}
-                      className={`rounded-xl border px-3 py-2 text-xs font-semibold capitalize transition cursor-pointer ${
-                        hostColorPref === pref
+                      className={`rounded-xl border px-3 py-2 text-xs font-semibold capitalize transition cursor-pointer ${hostColorPref === pref
                           ? 'border-stone-900 bg-stone-900 text-white'
                           : 'border-stone-200 bg-white text-stone-700 hover:bg-stone-50'
-                      }`}
+                        }`}
                     >
                       {pref}
                     </button>
@@ -508,10 +506,10 @@ export function MultiplayerArena({
     pingMs === null
       ? 'text-stone-500'
       : pingMs < 80
-      ? 'text-emerald-600'
-      : pingMs < 180
-      ? 'text-amber-600'
-      : 'text-rose-600';
+        ? 'text-emerald-600'
+        : pingMs < 180
+          ? 'text-amber-600'
+          : 'text-rose-600';
 
   return (
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_380px]">
@@ -538,13 +536,12 @@ export function MultiplayerArena({
 
           {isTimed ? (
             <div
-              className={`flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 font-mono text-base font-bold tabular-nums ${
-                isTopTicking && topClockMs < 10_000
+              className={`flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 font-mono text-base font-bold tabular-nums ${isTopTicking && topClockMs < 10_000
                   ? 'animate-pulse bg-rose-600 text-white'
                   : isTopTicking
-                  ? 'bg-emerald-700 text-white'
-                  : 'bg-stone-100 text-stone-800'
-              }`}
+                    ? 'bg-emerald-700 text-white'
+                    : 'bg-stone-100 text-stone-800'
+                }`}
             >
               <Clock className="h-4 w-4" />
               <span>{formatClock(topClockMs)}</span>
@@ -788,21 +785,20 @@ export function MultiplayerArena({
                 {gameState.status === 'ended'
                   ? 'Match Ended'
                   : chessSnapshot.turn === gameState.localColor
-                  ? 'Your turn to move'
-                  : 'Waiting for opponent...'}
+                    ? 'Your turn to move'
+                    : 'Waiting for opponent...'}
               </p>
             </div>
           </div>
 
           {isTimed ? (
             <div
-              className={`flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 font-mono text-base font-bold tabular-nums ${
-                isBottomTicking && bottomClockMs < 10_000
+              className={`flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 font-mono text-base font-bold tabular-nums ${isBottomTicking && bottomClockMs < 10_000
                   ? 'animate-pulse bg-rose-600 text-white'
                   : isBottomTicking
-                  ? 'bg-emerald-700 text-white'
-                  : 'bg-stone-100 text-stone-800'
-              }`}
+                    ? 'bg-emerald-700 text-white'
+                    : 'bg-stone-100 text-stone-800'
+                }`}
             >
               <Clock className="h-4 w-4" />
               <span>{formatClock(bottomClockMs)}</span>
@@ -838,22 +834,20 @@ export function MultiplayerArena({
             <button
               type="button"
               onClick={() => setSidebarTab('moves')}
-              className={`rounded-lg py-2 text-xs font-semibold transition cursor-pointer ${
-                sidebarTab === 'moves'
+              className={`rounded-lg py-2 text-xs font-semibold transition cursor-pointer ${sidebarTab === 'moves'
                   ? 'bg-white text-stone-900 shadow-xs'
                   : 'text-stone-600 hover:text-stone-900'
-              }`}
+                }`}
             >
               Moves ({moveHistory.length})
             </button>
             <button
               type="button"
               onClick={() => setSidebarTab('chat')}
-              className={`flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold transition cursor-pointer ${
-                sidebarTab === 'chat'
+              className={`flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold transition cursor-pointer ${sidebarTab === 'chat'
                   ? 'bg-white text-stone-900 shadow-xs'
                   : 'text-stone-600 hover:text-stone-900'
-              }`}
+                }`}
             >
               <MessageSquare className="h-3.5 w-3.5" />
               Chat &amp; Quotes ({chatMessages.length})
@@ -864,14 +858,14 @@ export function MultiplayerArena({
             <div className="space-y-4">
               <div className="h-56 overflow-y-auto rounded-xl border border-stone-100 bg-stone-50/70 p-3 text-xs">
                 {movePairs.length === 0 ? (
-                  <p className="py-12 text-center font-serif italic text-stone-500">
+                  <p className="py-12 text-center font-serif italic text-stone-400">
                     Waiting for 1. e4 or opening move...
                   </p>
                 ) : (
                   <div className="grid grid-cols-[32px_1fr_1fr] gap-y-1 font-mono">
                     {movePairs.map((pair) => (
                       <div key={pair.moveNumber} className="contents">
-                        <span className="text-stone-500">{pair.moveNumber}.</span>
+                        <span className="text-stone-400">{pair.moveNumber}.</span>
                         <span className="font-semibold text-stone-800">{pair.white}</span>
                         <span className="font-semibold text-stone-600">{pair.black ?? ''}</span>
                       </div>
@@ -969,8 +963,8 @@ export function MultiplayerArena({
                     {gameState.pendingRematchFrom === opponentColor
                       ? 'Accept Rematch (Swap Sides)'
                       : gameState.pendingRematchFrom === gameState.localColor
-                      ? 'Rematch Requested...'
-                      : 'Rematch (Swap Sides)'}
+                        ? 'Rematch Requested...'
+                        : 'Rematch (Swap Sides)'}
                   </button>
                 </div>
               )}
@@ -979,18 +973,17 @@ export function MultiplayerArena({
             <div className="flex flex-col space-y-3">
               <div className="h-52 overflow-y-auto rounded-xl border border-stone-100 bg-stone-50/70 p-3 space-y-2 text-xs">
                 {chatMessages.length === 0 ? (
-                  <p className="py-12 text-center font-serif italic text-stone-500">
+                  <p className="py-12 text-center font-serif italic text-stone-400">
                     Say hello or share a favorite literary quote!
                   </p>
                 ) : (
                   chatMessages.map((msg) => (
                     <div
                       key={msg.id}
-                      className={`rounded-xl px-3 py-2 ${
-                        msg.isLocal
+                      className={`rounded-xl px-3 py-2 ${msg.isLocal
                           ? 'ml-6 bg-stone-900 text-amber-50'
                           : 'mr-6 border border-stone-200 bg-white text-stone-800'
-                      }`}
+                        }`}
                     >
                       <span className="block text-[10px] font-bold opacity-70">
                         {msg.senderName}
@@ -1096,8 +1089,8 @@ export function MultiplayerArena({
                   {gameState.winner === 'draw'
                     ? 'Match Drawn'
                     : gameState.winner === gameState.localColor
-                    ? 'Victory!'
-                    : 'Match Concluded'}
+                      ? 'Victory!'
+                      : 'Match Concluded'}
                 </h2>
                 <p className="text-xs capitalize text-stone-600">
                   Reason: {(gameState.gameOverReason ?? 'completed').replace(/_/g, ' ')}
@@ -1108,11 +1101,10 @@ export function MultiplayerArena({
             {gameState.settledNote && (
               <div
                 data-testid="settled-ink-banner"
-                className={`mt-4 flex items-center justify-between rounded-2xl border px-4 py-3 ${
-                  (gameState.inkAwarded ?? 0) > 0
+                className={`mt-4 flex items-center justify-between rounded-2xl border px-4 py-3 ${(gameState.inkAwarded ?? 0) > 0
                     ? 'border-emerald-200 bg-emerald-50 text-emerald-950'
                     : 'border-amber-200 bg-amber-50 text-amber-950'
-                }`}
+                  }`}
               >
                 <span className="text-xs font-semibold">{gameState.settledNote}</span>
                 {(gameState.inkAwarded ?? 0) > 0 && (

@@ -114,9 +114,8 @@ export function LibraryReader() {
             key={idx}
             type="button"
             onClick={() => unlockQuote(quoteId, 'Passage collected into your Quote Vault!')}
-            className={`my-6 block w-full rounded-2xl border-l-4 px-5 py-4 text-left transition cursor-pointer ${
-              isUnlocked ? paper.quoteSaved : paper.quoteLocked
-            }`}
+            className={`my-6 block w-full rounded-2xl border-l-4 px-5 py-4 text-left transition cursor-pointer ${isUnlocked ? paper.quoteSaved : paper.quoteLocked
+              }`}
           >
             <div className="mb-1.5 flex items-center justify-between gap-2 text-xs font-sans font-semibold uppercase tracking-wider">
               <span className="inline-flex items-center gap-1.5">
@@ -287,8 +286,8 @@ export function LibraryReader() {
                     {masteredCount === total
                       ? 'Revisit Book'
                       : readCount === 0
-                      ? 'Start Chapter 1'
-                      : `Continue Chapter ${nextChapter.chapterNumber}`}
+                        ? 'Start Chapter 1'
+                        : `Continue Chapter ${nextChapter.chapterNumber}`}
                   </button>
 
                   {book.source === 'custom' && (
@@ -367,7 +366,7 @@ export function LibraryReader() {
             <p className="max-w-xs truncate text-xs font-semibold text-stone-700">
               {activeBook.title}
             </p>
-            <p className="max-w-xs truncate text-xs text-stone-600">by {activeBook.author}</p>
+            <p className="max-w-xs truncate text-xs text-stone-400">by {activeBook.author}</p>
           </div>
         </div>
 
@@ -382,11 +381,10 @@ export function LibraryReader() {
                 key={size}
                 type="button"
                 onClick={() => setReaderPreferences({ fontSize: size })}
-                className={`rounded-lg px-2.5 py-1 text-xs font-semibold capitalize transition cursor-pointer ${
-                  player.readerPreferences.fontSize === size
+                className={`rounded-lg px-2.5 py-1 text-xs font-semibold capitalize transition cursor-pointer ${player.readerPreferences.fontSize === size
                     ? 'bg-white text-stone-900 shadow-xs'
                     : 'text-stone-600 hover:text-stone-900'
-                }`}
+                  }`}
               >
                 {size}
               </button>
@@ -400,11 +398,10 @@ export function LibraryReader() {
                 key={theme}
                 type="button"
                 onClick={() => setReaderPreferences({ paperTheme: theme })}
-                className={`rounded-lg px-2.5 py-1 text-xs font-semibold capitalize transition cursor-pointer ${
-                  player.readerPreferences.paperTheme === theme
+                className={`rounded-lg px-2.5 py-1 text-xs font-semibold capitalize transition cursor-pointer ${player.readerPreferences.paperTheme === theme
                     ? 'bg-stone-900 text-amber-50'
                     : 'text-stone-600 hover:text-stone-900'
-                }`}
+                  }`}
               >
                 {theme}
               </button>
@@ -438,7 +435,7 @@ export function LibraryReader() {
               );
             })}
           </select>
-          <span className="hidden shrink-0 text-xs font-medium text-stone-600 sm:inline">
+          <span className="hidden shrink-0 text-xs font-medium text-stone-500 sm:inline">
             {activeChapterIndex + 1} / {activeBook.chapters.length}
           </span>
         </div>
@@ -514,11 +511,10 @@ export function LibraryReader() {
               type="button"
               disabled={isChapterRead}
               onClick={() => markChapterRead(activeChapter.id, activeBook.id)}
-              className={`inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-semibold transition cursor-pointer disabled:cursor-default ${
-                isChapterRead
+              className={`inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-semibold transition cursor-pointer disabled:cursor-default ${isChapterRead
                   ? 'bg-emerald-600/15 text-emerald-700 border border-emerald-500/30'
                   : 'bg-amber-700 text-white hover:bg-amber-800 shadow-sm'
-              }`}
+                }`}
             >
               {isChapterRead ? (
                 <>
@@ -542,8 +538,8 @@ export function LibraryReader() {
               {isChapterMastered
                 ? 'Retake Quiz (Mastered)'
                 : isShortExcerpt
-                ? 'Take Practice Quiz (0 Ink)'
-                : 'Take Chapter Quiz (+25 Ink)'}
+                  ? 'Take Practice Quiz (0 Ink)'
+                  : 'Take Chapter Quiz (+25 Ink)'}
             </button>
 
             {activeBook.source === 'custom' && (
