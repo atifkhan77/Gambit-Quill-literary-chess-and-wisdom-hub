@@ -112,12 +112,13 @@ describe('Chess AI & Rules', () => {
 });
 
 describe('Seed Content Integrity', () => {
-  it('provides 3 books with 3 chapters each and valid quizzes', () => {
-    expect(BOOKS).toHaveLength(3);
+  it('provides 4 books with 3 chapters each and valid quizzes', () => {
+    expect(BOOKS).toHaveLength(4);
     for (const book of BOOKS) {
       expect(book.chapters).toHaveLength(3);
       for (const ch of book.chapters) {
-        expect(ch.quiz.length).toBeGreaterThanOrEqual(3);
+        const minQuestions = book.kind === 'chess' ? 2 : 3;
+        expect(ch.quiz.length).toBeGreaterThanOrEqual(minQuestions);
         for (const q of ch.quiz) {
           expect((q.prompt || q.question || '').length).toBeGreaterThan(5);
           expect((q.prompt || q.question || '')).not.toContain('_______');
@@ -125,6 +126,8 @@ describe('Seed Content Integrity', () => {
             expect(q.items.length).toBeGreaterThanOrEqual(3);
           } else if (q.type === 'concept_match') {
             expect(q.pairs).toHaveLength(3);
+          } else if (q.type === 'find_move') {
+            expect(q.acceptedUci.length).toBeGreaterThanOrEqual(1);
           } else {
             expect(q.options).toHaveLength(4);
             expect(q.correctIndex).toBeGreaterThanOrEqual(0);

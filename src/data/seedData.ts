@@ -1,4 +1,5 @@
 import type { BoardTheme, Book, Quote } from '../types/game';
+import { THREE_IMMORTAL_GAMES_BOOK } from './immortalGamesBook';
 
 export const BOARD_THEMES: BoardTheme[] = [
   {
@@ -989,6 +990,7 @@ As the Dover train exhaled a silver plume of steam into the night, Vance incline
       },
     ],
   },
+  THREE_IMMORTAL_GAMES_BOOK,
 ];
 
 export const AI_DIFFICULTIES: {

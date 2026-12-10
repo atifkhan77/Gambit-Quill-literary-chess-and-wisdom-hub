@@ -15,23 +15,31 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { askAiTutorFollowUp } from '../ai/aiEngine';
 import { useAuth } from '../context/useAuth';
 import { useGame } from '../context/useGame';
 import { useAccessibleModal } from '../hooks/useAccessibleModal';
 import type { Book, Chapter, QuizQuestion } from '../types/game';
+import { isChapterEligibleForInk } from '../utils/bookParser';
 import {
   evaluateConceptMatch,
+  evaluateFindMove,
   evaluateSequenceOrder,
   getQuestionFormatLabel,
   getShuffledOrder,
   isConceptMatchQuestion,
+  isFindMoveQuestion,
   isSequenceQuestion,
   type ConceptMatchEvalResult,
+  type FindMoveEvalResult,
   type SequenceEvalResult,
 } from '../utils/quizScoring';
+
+const PuzzleBoard = lazy(() =>
+  import('./PuzzleBoard').then((m) => ({ default: m.PuzzleBoard }))
+);
 
 interface ChapterQuizModalProps {
   book: Book;
@@ -46,6 +54,9 @@ interface QuestionInteractiveState {
 
 function initQuestionState(q: QuizQuestion | undefined): QuestionInteractiveState {
   if (!q) {
+    return { sequenceItems: [], shuffledRightIndices: [] };
+  }
+  if (isFindMoveQuestion(q)) {
     return { sequenceItems: [], shuffledRightIndices: [] };
   }
   if (isSequenceQuestion(q)) {
@@ -69,7 +80,7 @@ function initQuestionState(q: QuizQuestion | undefined): QuestionInteractiveStat
 export function ChapterQuizModal({ book, chapter, onClose }: ChapterQuizModalProps) {
   const dialogRef = useAccessibleModal({ onClose });
   const { user } = useAuth();
-  const { allQuotes, player, activePersona, completeChapterQuiz, regenerateChapterQuiz } =
+  const { allQuotes, player, activePersona, activeTheme, completeChapterQuiz, regenerateChapterQuiz } =
     useGame();
   const questions = chapter.quiz;
 
@@ -87,6 +98,7 @@ export function ChapterQuizModal({ book, chapter, onClose }: ChapterQuizModalPro
   const [selectedLeft, setSelectedLeft] = useState<number | null>(0);
   const [matchAssignments, setMatchAssignments] = useState<Record<number, number | undefined>>({});
   const [matchEval, setMatchEval] = useState<ConceptMatchEvalResult | null>(null);
+  const [findMoveEval, setFindMoveEval] = useState<FindMoveEvalResult | null>(null);
 
   // Proof & progression
   const [showProof, setShowProof] = useState(false);
@@ -112,25 +124,31 @@ export function ChapterQuizModal({ book, chapter, onClose }: ChapterQuizModalPro
   const activeQuestion = questions[currentIndex];
   const isSeq = activeQuestion ? isSequenceQuestion(activeQuestion) : false;
   const isMatch = activeQuestion ? isConceptMatchQuestion(activeQuestion) : false;
+  const isFindMove = activeQuestion ? isFindMoveQuestion(activeQuestion) : false;
 
   const hasAnswered = isSeq
     ? sequenceEval !== null
     : isMatch
       ? matchEval !== null
-      : selectedOption !== null;
+      : isFindMove
+        ? findMoveEval !== null
+        : selectedOption !== null;
 
   const isCorrect = activeQuestion
     ? isSeq
       ? Boolean(sequenceEval?.isCorrect)
       : isMatch
         ? Boolean(matchEval?.isCorrect)
-        : !isSequenceQuestion(activeQuestion) &&
-          !isConceptMatchQuestion(activeQuestion) &&
-          selectedOption === activeQuestion.correctIndex
+        : isFindMove
+          ? Boolean(findMoveEval?.isCorrect)
+          : !isSequenceQuestion(activeQuestion) &&
+            !isConceptMatchQuestion(activeQuestion) &&
+            !isFindMoveQuestion(activeQuestion) &&
+            selectedOption === activeQuestion.correctIndex
     : false;
 
   const isFinalQuestion = currentIndex === questions.length - 1;
-  const chapterEligibleForInk = (chapter.wordCount ?? 200) >= 150;
+  const chapterEligibleForInk = isChapterEligibleForInk(chapter);
   const canOfferWager =
     isFinalQuestion &&
     !hasAnswered &&
@@ -159,7 +177,8 @@ export function ChapterQuizModal({ book, chapter, onClose }: ChapterQuizModalPro
       hasAnswered ||
       !activeQuestion ||
       isSequenceQuestion(activeQuestion) ||
-      isConceptMatchQuestion(activeQuestion)
+      isConceptMatchQuestion(activeQuestion) ||
+      isFindMoveQuestion(activeQuestion)
     ) {
       return;
     }
@@ -251,6 +270,7 @@ export function ChapterQuizModal({ book, chapter, onClose }: ChapterQuizModalPro
     setSelectedLeft(0);
     setMatchAssignments({});
     setMatchEval(null);
+    setFindMoveEval(null);
     setShowProof(false);
     setTutorLoading(false);
     setTutorReply(null);
@@ -267,6 +287,10 @@ export function ChapterQuizModal({ book, chapter, onClose }: ChapterQuizModalPro
         attemptSummary = activeQuestion.pairs
           .map((p, idx) => `${p.left} => ${activeQuestion.pairs[matchAssignments[idx] ?? 0]?.right ?? '?'}`)
           .join('; ');
+      } else if (isFindMoveQuestion(activeQuestion)) {
+        attemptSummary = findMoveEval?.playedUci
+          ? `Played move ${findMoveEval.playedUci} (${findMoveEval.isCorrect ? 'Correct' : 'Incorrect'})`
+          : 'Attempted chess move';
       } else if (selectedOption !== null) {
         attemptSummary = `Picked option "${activeQuestion.options[selectedOption] ?? ''}" (${
           isCorrect ? 'Correct' : 'Incorrect'
@@ -444,6 +468,7 @@ export function ChapterQuizModal({ book, chapter, onClose }: ChapterQuizModalPro
               <div>
                 {!isSequenceQuestion(activeQuestion) &&
                   !isConceptMatchQuestion(activeQuestion) &&
+                  !isFindMoveQuestion(activeQuestion) &&
                   activeQuestion.type === 'scenario' &&
                   activeQuestion.scenarioContext && (
                     <div
@@ -462,7 +487,9 @@ export function ChapterQuizModal({ book, chapter, onClose }: ChapterQuizModalPro
                 </h3>
 
                 {/* Format 1 & 2: Conceptual MCQ / Scenario */}
-                {!isSequenceQuestion(activeQuestion) && !isConceptMatchQuestion(activeQuestion) && (
+                {!isSequenceQuestion(activeQuestion) &&
+                  !isConceptMatchQuestion(activeQuestion) &&
+                  !isFindMoveQuestion(activeQuestion) && (
                   <div className="mt-4 space-y-2.5">
                     {activeQuestion.options.map((option, idx) => {
                       const isPicked = selectedOption === idx;
@@ -702,6 +729,42 @@ export function ChapterQuizModal({ book, chapter, onClose }: ChapterQuizModalPro
                         </button>
                       </div>
                     )}
+                  </div>
+                )}
+
+                {/* Format 5: Find the Move (Interactive Chess Position) */}
+                {isFindMoveQuestion(activeQuestion) && (
+                  <div className="mt-4" data-testid="find-move-question">
+                    <Suspense
+                      fallback={
+                        <div className="flex h-72 items-center justify-center rounded-2xl border border-stone-200 bg-stone-50 text-xs text-stone-500">
+                          Loading interactive chess board...
+                        </div>
+                      }
+                    >
+                      <PuzzleBoard
+                        key={activeQuestion.id}
+                        puzzle={{
+                          id: activeQuestion.id,
+                          title: chapter.title,
+                          theme: 'Find the Move',
+                          rating: 1200,
+                          rewardInk: 0,
+                          fen: activeQuestion.fen,
+                          solutionUci: [activeQuestion.acceptedUci[0] ?? 'e2e4'],
+                          explanation: activeQuestion.explanation,
+                        }}
+                        activeTheme={activeTheme}
+                        acceptedUci={activeQuestion.acceptedUci}
+                        singleAttempt
+                        onAttemptComplete={(_solved, playedUci) => {
+                          if (hasAnswered) return;
+                          const result = evaluateFindMove(activeQuestion, playedUci ?? '');
+                          setFindMoveEval(result);
+                          recordOutcome(result.isCorrect);
+                        }}
+                      />
+                    </Suspense>
                   </div>
                 )}
               </div>

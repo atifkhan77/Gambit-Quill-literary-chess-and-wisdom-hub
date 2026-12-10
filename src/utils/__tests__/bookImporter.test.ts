@@ -262,6 +262,8 @@ describe('Offline Content Generator & Anti-Farm Guardrails', () => {
         expect(q.items.length).toBeGreaterThanOrEqual(3);
       } else if (q.type === 'concept_match') {
         expect(q.pairs).toHaveLength(3);
+      } else if (q.type === 'find_move') {
+        expect(q.acceptedUci.length).toBeGreaterThanOrEqual(1);
       } else {
         expect(q.options).toHaveLength(4);
         expect(new Set(q.options).size).toBe(4);

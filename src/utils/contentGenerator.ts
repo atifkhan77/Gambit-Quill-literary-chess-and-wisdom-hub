@@ -672,6 +672,23 @@ export async function buildImportedBookWithAssets(
     const chapterId = `${bookId}-ch-${i + 1}`;
     const wordCount = raw.wordCount || countWords(raw.content);
 
+    if (raw.game) {
+      const { generateFindMoveQuestions } = await import('../features/chessBooks/findMoveGenerator');
+      const quiz = await generateFindMoveQuestions(raw.game, chapterId);
+      builtChapters.push({
+        id: chapterId,
+        chapterNumber: i + 1,
+        title: raw.title,
+        content: raw.content,
+        featuredQuoteIds: [],
+        quiz,
+        game: raw.game,
+        wordCount,
+      });
+      onProgress?.(i + 1, selectedChapters.length);
+      continue;
+    }
+
     const otherSentences = allSentences.filter((s) => !raw.content.includes(s)).slice(0, 12);
 
     const assets =
@@ -729,6 +746,7 @@ export async function buildImportedBookWithAssets(
       builtChapters.length === 1 ? 'chapter' : 'chapters'
     }, ${totalWords.toLocaleString()} words).`,
     source: 'custom',
+    ...(parsed.kind ? { kind: parsed.kind } : {}),
     importedAt: Date.now(),
     chapters: builtChapters,
   };

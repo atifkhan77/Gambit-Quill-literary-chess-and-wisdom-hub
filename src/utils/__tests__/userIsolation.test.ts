@@ -70,7 +70,7 @@ describe('Per-User Private Library & Profile Isolation', () => {
     const stateB = loadUserPlayerState(USER_B);
 
     expect(booksForB).toEqual([]);
-    expect([...BOOKS, ...booksForB]).toHaveLength(3); // Only the 3 built-in books
+    expect([...BOOKS, ...booksForB]).toHaveLength(BOOKS.length); // Only the built-in books
     expect(stateB.ink).toBe(50); // Default registered user Ink
 
     // User B cannot delete User A's book either

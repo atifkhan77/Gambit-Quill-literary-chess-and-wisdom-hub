@@ -2,7 +2,8 @@ export type QuizQuestionType =
   | 'conceptual_mcq'
   | 'scenario'
   | 'sequence_order'
-  | 'concept_match';
+  | 'concept_match'
+  | 'find_move';
 
 export interface BaseQuizQuestion {
   id: string;
@@ -34,19 +35,37 @@ export interface ConceptMatchQuestion extends BaseQuizQuestion {
   }>;
 }
 
+export interface FindMoveQuestion extends BaseQuizQuestion {
+  type: 'find_move';
+  fen: string;
+  acceptedUci: string[];
+  explanation: string;
+}
+
 export type QuizQuestion =
   | ConceptualMcqQuestion
   | SequenceOrderQuestion
-  | ConceptMatchQuestion;
+  | ConceptMatchQuestion
+  | FindMoveQuestion;
+
+export interface ChapterGame {
+  pgn: string;
+  white: string;
+  black: string;
+  event?: string;
+  date?: string;
+  result: '1-0' | '0-1' | '1/2-1/2' | '*';
+}
 
 export interface Chapter {
   id: string;
   chapterNumber: number;
   title: string;
-  content: string; // Paragraphs separated by double newlines; inline quotes wrapped in [[quote:ID|text]]
+  content: string; // Paragraphs separated by double newlines; inline quotes [[quote:ID|text]] & boards [[board:ply=N]]
   featuredQuoteIds: string[];
   quiz: QuizQuestion[];
   wordCount?: number;
+  game?: ChapterGame;
 }
 
 export type BookSource = 'builtin' | 'custom';
@@ -58,6 +77,7 @@ export interface Book {
   coverAccentColor: string;
   genre: string;
   description: string;
+  kind?: 'prose' | 'chess';
   source?: BookSource;
   ownerUserId?: string;
   importedAt?: number;
@@ -141,6 +161,7 @@ export interface TacticsPuzzle {
   id: string;
   title: string;
   theme: string;
+  themes?: string[];
   fen: string;
   solutionUci: string[]; // Sequence of UCI moves
   rating: number;

@@ -27,8 +27,13 @@ export interface GameContextValue {
   setActiveTab: (tab: NavTab) => void;
   selectedBookId: string | null;
   selectedChapterId: string | null;
+  pendingReaderOpen: boolean;
+  consumePendingReaderOpen: () => void;
   pendingJoinRoomCode: string;
   clearPendingJoinRoomCode: () => void;
+  pendingPositionFen: string | null;
+  clearPendingPositionFen: () => void;
+  openChessPosition: (fen: string) => void;
   openBookChapter: (bookId: string, chapterId?: string) => void;
   activeTheme: BoardTheme;
   activePersona: LiteraryPersona;
@@ -81,6 +86,7 @@ export interface GameContextValue {
     rewardInk: number,
     ratingGain?: number
   ) => { newlySolved: boolean; inkEarned: number };
+  claimDailyFolioReward: (dateISO: string) => Promise<boolean>;
   setReaderPreferences: (
     prefs: Partial<{ fontSize: ReaderFontSize; paperTheme: ReaderPaperTheme }>
   ) => void;

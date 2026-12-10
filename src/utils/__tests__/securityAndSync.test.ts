@@ -149,11 +149,11 @@ describe('Security, Password Hashing, Key Isolation & Ink Outbox', () => {
     expect(rollbackSql).toContain('drop table if exists public.ink_ledger');
 
     const fix0003Sql = readFileSync(
-      resolve(process.cwd(), 'supabase/migrations/0003_fixes.sql'),
+      resolve(process.cwd(), 'supabase/migrations/0003_ledger_fixes.sql'),
       'utf-8'
     );
     const rollback0003Sql = readFileSync(
-      resolve(process.cwd(), 'supabase/migrations/0003_fixes.rollback.sql'),
+      resolve(process.cwd(), 'supabase/migrations/0003_ledger_fixes.rollback.sql'),
       'utf-8'
     );
 

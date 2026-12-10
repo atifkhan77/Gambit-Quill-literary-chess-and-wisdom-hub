@@ -9,6 +9,7 @@ import {
   SupabaseInkService,
   type InkService,
   type MatchReportStatus,
+  type RewardEvent,
 } from '../services/inkService';
 import type {
   AIDifficulty,
@@ -91,6 +92,8 @@ export function GameProvider({
   );
   const [selectedBookId, setSelectedBookId] = useState<string | null>(BOOKS[0].id);
   const [selectedChapterId, setSelectedChapterId] = useState<string | null>(BOOKS[0].chapters[0].id);
+  const [pendingReaderOpen, setPendingReaderOpen] = useState<boolean>(false);
+  const [pendingPositionFen, setPendingPositionFen] = useState<string | null>(null);
   const [profileModalOpen, setProfileModalOpen] = useState<boolean>(false);
   const [hasLegacyGuestData, setHasLegacyGuestData] = useState<boolean>(() => {
     if (user.isGuest) return false;
@@ -219,7 +222,7 @@ export function GameProvider({
                 ),
                 activeThemeId:
                   typeof profRow.active_theme === 'string' &&
-                  BOARD_THEMES.some((t) => t.id === profRow.active_theme)
+                    BOARD_THEMES.some((t) => t.id === profRow.active_theme)
                     ? profRow.active_theme
                     : prev.activeThemeId,
                 profile: {
@@ -479,17 +482,7 @@ export function GameProvider({
   }, [pushToast, updatePlayerCore, user.id, user.isGuest]);
 
   const syncServerAward = useCallback(
-    async (
-      event:
-        | 'chapter_read'
-        | 'quiz_mastered'
-        | 'quiz_streak'
-        | 'quiz_wager_won'
-        | 'quiz_wager_lost'
-        | 'puzzle_solved'
-        | `ai_win:${string}`,
-      refId: string
-    ) => {
+    async (event: RewardEvent, refId: string) => {
       if (!inkService.isCloud) return;
       const balance = await inkService.award(event, refId);
       if (typeof balance === 'number') {
@@ -498,6 +491,19 @@ export function GameProvider({
     },
     [inkService, updatePlayerCore]
   );
+
+  const consumePendingReaderOpen = useCallback(() => {
+    setPendingReaderOpen(false);
+  }, []);
+
+  const clearPendingPositionFen = useCallback(() => {
+    setPendingPositionFen(null);
+  }, []);
+
+  const openChessPosition = useCallback((fen: string) => {
+    setPendingPositionFen(fen);
+    setActiveTab('chess');
+  }, []);
 
   const openBookChapter = useCallback(
     (bookId: string, chapterId?: string) => {
@@ -508,6 +514,7 @@ export function GameProvider({
       } else {
         setSelectedChapterId(book.chapters[0]?.id ?? null);
       }
+      setPendingReaderOpen(true);
       setActiveTab('library');
     },
     [allBooks]
@@ -537,9 +544,9 @@ export function GameProvider({
             inkLedger:
               inkDelta > 0
                 ? appendInkTransaction(prev.profile.inkLedger, {
-                    amount: inkDelta,
-                    reason: `Read "${chapter?.title ?? 'Chapter'}"`,
-                  })
+                  amount: inkDelta,
+                  reason: `Read "${chapter?.title ?? 'Chapter'}"`,
+                })
                 : prev.profile.inkLedger,
           },
         };
@@ -586,9 +593,9 @@ export function GameProvider({
                 inkLedger:
                   actualDelta !== 0
                     ? appendInkTransaction(prev.profile.inkLedger, {
-                        amount: actualDelta,
-                        reason: `Quiz Wager Settled: "${chapter?.title ?? 'Chapter'}"`,
-                      })
+                      amount: actualDelta,
+                      reason: `Quiz Wager Settled: "${chapter?.title ?? 'Chapter'}"`,
+                    })
                     : prev.profile.inkLedger,
               },
             };
@@ -631,8 +638,8 @@ export function GameProvider({
 
       const inkEarned = eligible
         ? (alreadyMastered ? 0 : 25 + rawStreakBonus) +
-          (alreadyRead ? 0 : 10) +
-          rawWagerDelta
+        (alreadyRead ? 0 : 10) +
+        rawWagerDelta
         : 0;
 
       updatePlayerCore((prev) => {
@@ -649,8 +656,8 @@ export function GameProvider({
 
         const targetDelta = eligible
           ? (prev.masteredChapters.includes(chapterId) ? 0 : 25 + rawStreakBonus) +
-            (prev.readChapters.includes(chapterId) ? 0 : 10) +
-            rawWagerDelta
+          (prev.readChapters.includes(chapterId) ? 0 : 10) +
+          rawWagerDelta
           : 0;
 
         const nextInk = Math.max(0, prev.ink + targetDelta);
@@ -667,12 +674,12 @@ export function GameProvider({
             inkLedger:
               actualInkDelta !== 0
                 ? appendInkTransaction(prev.profile.inkLedger, {
-                    amount: actualInkDelta,
-                    reason:
-                      rawStreakBonus > 0
-                        ? `Mastered Quiz (Streak Bonus): "${chapter?.title ?? 'Chapter'}"`
-                        : `Mastered Quiz: "${chapter?.title ?? 'Chapter'}"`,
-                  })
+                  amount: actualInkDelta,
+                  reason:
+                    rawStreakBonus > 0
+                      ? `Mastered Quiz (Streak Bonus): "${chapter?.title ?? 'Chapter'}"`
+                      : `Mastered Quiz: "${chapter?.title ?? 'Chapter'}"`,
+                })
                 : prev.profile.inkLedger,
           },
         };
@@ -935,13 +942,13 @@ export function GameProvider({
       const newlyUnlockedQuotes =
         mode === 'ai' && outcome === 'win'
           ? allQuotes
-              .filter(
-                (q) =>
-                  q.unlockTrigger === 'chess' &&
-                  (q.chessWinsRequired ?? 999) <= nextWins &&
-                  !cur.unlockedQuotes.includes(q.id)
-              )
-              .map((q) => q.id)
+            .filter(
+              (q) =>
+                q.unlockTrigger === 'chess' &&
+                (q.chessWinsRequired ?? 999) <= nextWins &&
+                !cur.unlockedQuotes.includes(q.id)
+            )
+            .map((q) => q.id)
           : [];
 
       updatePlayerCore((prev) => ({
@@ -961,9 +968,9 @@ export function GameProvider({
           inkLedger:
             inkEarned > 0
               ? appendInkTransaction(prev.profile.inkLedger, {
-                  amount: inkEarned,
-                  reason: `Chess Victory vs. ${opponentLabel}`,
-                })
+                amount: inkEarned,
+                reason: `Chess Victory vs. ${opponentLabel}`,
+              })
               : prev.profile.inkLedger,
         },
       }));
@@ -1067,6 +1074,7 @@ export function GameProvider({
         disputed: 'Disputed match report — 0 Ink awarded.',
         too_short: 'Match too short (<10 moves) — 0 Ink awarded.',
         pair_cap: 'Daily rewarded limit with this opponent reached (0 Ink).',
+        capped: 'Daily rewarded Ink cap reached (0 Ink).',
         queued: 'Offline — match report queued and will settle on reconnect.',
         settled: 'Match settled.',
       };
@@ -1107,6 +1115,32 @@ export function GameProvider({
       }
 
       return { newlySolved: !alreadySolved, inkEarned };
+    },
+    [pushToast, syncServerAward, updatePlayerCore]
+  );
+
+  const claimDailyFolioReward = useCallback(
+    async (dateISO: string): Promise<boolean> => {
+      const refReason = `Daily Folio (${dateISO})`;
+      const alreadyCredited = playerCoreRef.current.profile.inkLedger.some(
+        (tx) => tx.reason === refReason
+      );
+      if (alreadyCredited) return false;
+
+      updatePlayerCore((prev) => ({
+        ...prev,
+        ink: prev.ink + 20,
+        profile: {
+          ...prev.profile,
+          inkLedger: appendInkTransaction(prev.profile.inkLedger, {
+            amount: 20,
+            reason: refReason,
+          }),
+        },
+      }));
+      pushToast('Daily Folio completed!', 'earn', 20);
+      await syncServerAward('daily_folio', dateISO);
+      return true;
     },
     [pushToast, syncServerAward, updatePlayerCore]
   );
@@ -1263,34 +1297,34 @@ export function GameProvider({
       const assets =
         genConfig.mode === 'semantic'
           ? generateOfflineChapterAssets(
-              {
-                id: targetChapter.id,
-                chapterNumber: targetChapter.chapterNumber,
-                title: targetChapter.title,
-                content: cleanContent,
-              },
-              {
-                bookId: targetBook.id,
-                bookTitle: targetBook.title,
-                author: targetBook.author,
-                otherChapterSentences: allOtherSentences,
-              }
-            )
+            {
+              id: targetChapter.id,
+              chapterNumber: targetChapter.chapterNumber,
+              title: targetChapter.title,
+              content: cleanContent,
+            },
+            {
+              bookId: targetBook.id,
+              bookTitle: targetBook.title,
+              author: targetBook.author,
+              otherChapterSentences: allOtherSentences,
+            }
+          )
           : await generateAIChapterAssets(
-              {
-                id: targetChapter.id,
-                chapterNumber: targetChapter.chapterNumber,
-                title: targetChapter.title,
-                content: cleanContent,
-              },
-              {
-                bookId: targetBook.id,
-                bookTitle: targetBook.title,
-                author: targetBook.author,
-                otherChapterSentences: allOtherSentences,
-              },
-              genConfig
-            );
+            {
+              id: targetChapter.id,
+              chapterNumber: targetChapter.chapterNumber,
+              title: targetChapter.title,
+              content: cleanContent,
+            },
+            {
+              bookId: targetBook.id,
+              bookTitle: targetBook.title,
+              author: targetBook.author,
+              otherChapterSentences: allOtherSentences,
+            },
+            genConfig
+          );
 
       const updatedBook: Book = {
         ...targetBook,
@@ -1364,8 +1398,13 @@ export function GameProvider({
     setActiveTab,
     selectedBookId,
     selectedChapterId,
+    pendingReaderOpen,
+    consumePendingReaderOpen,
     pendingJoinRoomCode,
     clearPendingJoinRoomCode,
+    pendingPositionFen,
+    clearPendingPositionFen,
+    openChessPosition,
     openBookChapter,
     activeTheme,
     activePersona,
@@ -1389,6 +1428,7 @@ export function GameProvider({
     recordChessResult,
     settleMultiplayerMatch,
     recordPuzzleSolved,
+    claimDailyFolioReward,
     setReaderPreferences,
     updateProfile,
     restoreProfileBackup,

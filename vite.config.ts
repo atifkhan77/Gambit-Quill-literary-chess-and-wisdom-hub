@@ -61,6 +61,17 @@ export default defineConfig({
               },
             },
           },
+          {
+            urlPattern: ({ url }) => /\/puzzles\/pack-[^/]+\.json$/.test(url.pathname),
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'gq-puzzle-packs-v1',
+              expiration: {
+                maxEntries: 4,
+                maxAgeSeconds: 60 * 60 * 24 * 30,
+              },
+            },
+          },
         ],
       },
       manifest: {

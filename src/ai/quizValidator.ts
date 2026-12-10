@@ -1,3 +1,4 @@
+import { Chess, type Square } from 'chess.js';
 import type { QuizQuestion } from '../types/game';
 
 export interface QuizValidationRejection {
@@ -147,13 +148,15 @@ export function validateGeneratedQuiz(
       continue;
     }
 
-    const passageScore = computePassageMatchScore(q.sourceExcerpt, chapterText);
-    if (passageScore < minPassageScore) {
-      rejected.push({
-        id,
-        reason: `Unverified sourceExcerpt (similarity ${passageScore.toFixed(2)} < ${minPassageScore})`,
-      });
-      continue;
+    if (q.type !== 'find_move') {
+      const passageScore = computePassageMatchScore(q.sourceExcerpt, chapterText);
+      if (passageScore < minPassageScore) {
+        rejected.push({
+          id,
+          reason: `Unverified sourceExcerpt (similarity ${passageScore.toFixed(2)} < ${minPassageScore})`,
+        });
+        continue;
+      }
     }
 
     if (q.type === 'sequence_order') {
@@ -194,6 +197,44 @@ export function validateGeneratedQuiz(
         continue;
       }
       valid.push({ ...q, prompt, explanation, pairs });
+      continue;
+    }
+
+    if (q.type === 'find_move') {
+      try {
+        const chess = new Chess(q.fen);
+        const accepted = Array.isArray(q.acceptedUci)
+          ? q.acceptedUci.map((u) => (typeof u === 'string' ? u.trim().toLowerCase() : '')).filter(Boolean)
+          : [];
+        if (accepted.length < 1 || accepted.length > 3) {
+          rejected.push({ id, reason: 'find_move must specify 1-3 accepted moves' });
+          continue;
+        }
+        let allLegal = true;
+        for (const uci of accepted) {
+          if (!/^[a-h][1-8][a-h][1-8][qrbn]?$/.test(uci)) {
+            allLegal = false;
+            break;
+          }
+          const probe = new Chess(chess.fen());
+          const m = probe.move({
+            from: uci.slice(0, 2) as Square,
+            to: uci.slice(2, 4) as Square,
+            promotion: uci.length > 4 ? uci[4] : 'q',
+          });
+          if (!m) {
+            allLegal = false;
+            break;
+          }
+        }
+        if (!allLegal) {
+          rejected.push({ id, reason: 'find_move contains illegal acceptedUci move for FEN' });
+          continue;
+        }
+        valid.push({ ...q, prompt, explanation, acceptedUci: accepted });
+      } catch {
+        rejected.push({ id, reason: 'find_move has invalid FEN' });
+      }
       continue;
     }
 

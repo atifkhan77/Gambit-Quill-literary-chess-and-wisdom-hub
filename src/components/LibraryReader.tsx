@@ -13,15 +13,20 @@ import {
   Trash2,
   Type,
 } from 'lucide-react';
-import { lazy, Suspense, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { useGame } from '../context/useGame';
 import type { ReaderFontSize, ReaderPaperTheme } from '../types/game';
-import { countWords, MIN_INK_WORD_COUNT } from '../utils/bookParser';
+import { isChapterEligibleForInk } from '../utils/bookParser';
+import { parseChapterContentBlocks } from '../utils/contentMarkers';
 import { AiBrainStatusPill } from './AiBrainStatusPill';
 import { ChapterQuizModal } from './ChapterQuizModal';
 
 const BookImportModal = lazy(() =>
   import('./BookImportModal').then((m) => ({ default: m.BookImportModal }))
+);
+
+const InlineGameBoard = lazy(() =>
+  import('../features/chessBooks/InlineGameBoard').then((m) => ({ default: m.InlineGameBoard }))
 );
 
 const FONT_SIZE_CLASS: Record<ReaderFontSize, string> = {
@@ -63,7 +68,11 @@ export function LibraryReader() {
     allBooks,
     selectedBookId,
     selectedChapterId,
+    pendingReaderOpen,
+    consumePendingReaderOpen,
     openBookChapter,
+    openChessPosition,
+    activeTheme,
     markChapterRead,
     unlockQuote,
     setReaderPreferences,
@@ -72,7 +81,15 @@ export function LibraryReader() {
   } = useGame();
 
   // Toggle between Bookshelf overview and active Reader view
-  const [viewMode, setViewMode] = useState<'shelf' | 'reader'>('shelf');
+  const [viewMode, setViewMode] = useState<'shelf' | 'reader'>(() =>
+    pendingReaderOpen ? 'reader' : 'shelf'
+  );
+
+  useEffect(() => {
+    if (pendingReaderOpen) {
+      consumePendingReaderOpen();
+    }
+  }, [pendingReaderOpen, consumePendingReaderOpen]);
   const [quizOpen, setQuizOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [regeneratingQuiz, setRegeneratingQuiz] = useState(false);
@@ -92,8 +109,7 @@ export function LibraryReader() {
 
   const isChapterRead = player.readChapters.includes(activeChapter.id);
   const isChapterMastered = player.masteredChapters.includes(activeChapter.id);
-  const activeChapterWords = activeChapter.wordCount ?? countWords(activeChapter.content);
-  const isShortExcerpt = activeChapterWords < MIN_INK_WORD_COUNT;
+  const isShortExcerpt = !isChapterEligibleForInk(activeChapter);
   const paper = PAPER_THEME_STYLE[player.readerPreferences.paperTheme];
 
   const handleOpenBook = (bookId: string, chapterId?: string) => {
@@ -101,13 +117,12 @@ export function LibraryReader() {
     setViewMode('reader');
   };
 
-  // Render chapter paragraphs with inline [[quote:id|text]] blocks
+  // Render chapter paragraphs with inline [[quote:id|text]] and [[board:ply=N]] blocks
   const renderedParagraphs = useMemo(() => {
-    const paragraphs = activeChapter.content.split(/\n\s*\n/);
-    return paragraphs.map((para, idx) => {
-      const match = para.trim().match(/^\[\[quote:([^|\]]+)\|(.+)\]\]$/);
-      if (match) {
-        const [, quoteId, quoteText] = match;
+    const blocks = parseChapterContentBlocks(activeChapter.content);
+    return blocks.map((block, idx) => {
+      if (block.type === 'quote') {
+        const { quoteId, text: quoteText } = block;
         const isUnlocked = player.unlockedQuotes.includes(quoteId);
         return (
           <button
@@ -133,13 +148,46 @@ export function LibraryReader() {
         );
       }
 
-      return (
-        <p key={idx} className="mb-5 font-serif">
-          {para}
-        </p>
-      );
+      if (block.type === 'board' && activeChapter.game) {
+        return (
+          <Suspense
+            key={`board-${idx}-${block.ply}`}
+            fallback={
+              <div className="my-6 flex h-72 items-center justify-center rounded-2xl border border-stone-700/40 bg-stone-900/60 text-xs text-stone-400">
+                Loading interactive chess diagram...
+              </div>
+            }
+          >
+            <InlineGameBoard
+              game={activeChapter.game}
+              initialPly={block.ply}
+              activeTheme={activeTheme}
+              onPlayFromHere={openChessPosition}
+            />
+          </Suspense>
+        );
+      }
+
+      if (block.type === 'paragraph') {
+        return (
+          <p key={idx} className="mb-5 font-serif">
+            {block.text}
+          </p>
+        );
+      }
+
+      return null;
     });
-  }, [activeChapter.content, paper.quoteLocked, paper.quoteSaved, player.unlockedQuotes, unlockQuote]);
+  }, [
+    activeChapter.content,
+    activeChapter.game,
+    activeTheme,
+    openChessPosition,
+    paper.quoteLocked,
+    paper.quoteSaved,
+    player.unlockedQuotes,
+    unlockQuote,
+  ]);
 
   if (viewMode === 'shelf') {
     return (
@@ -366,7 +414,7 @@ export function LibraryReader() {
             <p className="max-w-xs truncate text-xs font-semibold text-stone-700">
               {activeBook.title}
             </p>
-            <p className="max-w-xs truncate text-xs text-stone-400">by {activeBook.author}</p>
+            <p className="max-w-xs truncate text-xs text-stone-600">by {activeBook.author}</p>
           </div>
         </div>
 
@@ -382,8 +430,8 @@ export function LibraryReader() {
                 type="button"
                 onClick={() => setReaderPreferences({ fontSize: size })}
                 className={`rounded-lg px-2.5 py-1 text-xs font-semibold capitalize transition cursor-pointer ${player.readerPreferences.fontSize === size
-                    ? 'bg-white text-stone-900 shadow-xs'
-                    : 'text-stone-600 hover:text-stone-900'
+                  ? 'bg-white text-stone-900 shadow-xs'
+                  : 'text-stone-600 hover:text-stone-900'
                   }`}
               >
                 {size}
@@ -399,8 +447,8 @@ export function LibraryReader() {
                 type="button"
                 onClick={() => setReaderPreferences({ paperTheme: theme })}
                 className={`rounded-lg px-2.5 py-1 text-xs font-semibold capitalize transition cursor-pointer ${player.readerPreferences.paperTheme === theme
-                    ? 'bg-stone-900 text-amber-50'
-                    : 'text-stone-600 hover:text-stone-900'
+                  ? 'bg-stone-900 text-amber-50'
+                  : 'text-stone-600 hover:text-stone-900'
                   }`}
               >
                 {theme}
@@ -435,7 +483,7 @@ export function LibraryReader() {
               );
             })}
           </select>
-          <span className="hidden shrink-0 text-xs font-medium text-stone-500 sm:inline">
+          <span className="hidden shrink-0 text-xs font-medium text-stone-600 sm:inline">
             {activeChapterIndex + 1} / {activeBook.chapters.length}
           </span>
         </div>
@@ -512,8 +560,8 @@ export function LibraryReader() {
               disabled={isChapterRead}
               onClick={() => markChapterRead(activeChapter.id, activeBook.id)}
               className={`inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-semibold transition cursor-pointer disabled:cursor-default ${isChapterRead
-                  ? 'bg-emerald-600/15 text-emerald-700 border border-emerald-500/30'
-                  : 'bg-amber-700 text-white hover:bg-amber-800 shadow-sm'
+                ? 'bg-emerald-600/15 text-emerald-700 border border-emerald-500/30'
+                : 'bg-amber-700 text-white hover:bg-amber-800 shadow-sm'
                 }`}
             >
               {isChapterRead ? (

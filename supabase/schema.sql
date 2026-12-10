@@ -1,4 +1,4 @@
--- Gambit & Quill — Complete Schema (includes 0002 & 0003 Server-Authoritative Ink Ledger & Signup Fixes)
+-- Gambit & Quill — Convenience Snapshot Schema (migrations in supabase/migrations/ are the source of truth)
 
 -- 1. Player Profiles Table
 create table public.player_profiles (
@@ -60,25 +60,27 @@ create trigger trg_enforce_active_theme
 create table public.reward_rules (
   event_type text primary key,
   amount integer not null,
-  client_claimable boolean not null default true
+  client_claimable boolean not null default true,
+  ref_kind text not null default 'any' check (ref_kind in ('any', 'date'))
 );
 
-insert into public.reward_rules (event_type, amount, client_claimable) values
-  ('signup_bonus',              50, false),
-  ('migration_opening_balance',  0, false),
-  ('chapter_read',              10, true),
-  ('quiz_mastered',             25, true),
-  ('quiz_streak',               10, true),
-  ('quiz_wager_won',            10, true),
-  ('quiz_wager_lost',           -5, true),
-  ('puzzle_solved',              5, true),
-  ('ai_win:aurelius',           15, true),
-  ('ai_win:holmes',             30, true),
-  ('ai_win:greene',             45, true),
-  ('ai_win:moriarty',           65, true),
-  ('mp_win',                    15, false),
-  ('mp_draw',                   10, false),
-  ('mp_loss',                    5, false);
+insert into public.reward_rules (event_type, amount, client_claimable, ref_kind) values
+  ('signup_bonus',              50, false, 'any'),
+  ('migration_opening_balance',  0, false, 'any'),
+  ('chapter_read',              10, true,  'any'),
+  ('quiz_mastered',             25, true,  'any'),
+  ('quiz_streak',               10, true,  'any'),
+  ('quiz_wager_won',            10, true,  'any'),
+  ('quiz_wager_lost',           -5, true,  'any'),
+  ('puzzle_solved',              5, true,  'any'),
+  ('daily_folio',               20, true,  'date'),
+  ('ai_win:aurelius',           15, true,  'any'),
+  ('ai_win:holmes',             30, true,  'any'),
+  ('ai_win:greene',             45, true,  'any'),
+  ('ai_win:moriarty',           65, true,  'any'),
+  ('mp_win',                    15, false, 'any'),
+  ('mp_draw',                   10, false, 'any'),
+  ('mp_loss',                    5, false, 'any');
 
 create table public.shop_items (
   id text primary key,
@@ -248,6 +250,8 @@ as $$
 declare
   v_uid uuid := auth.uid();
   v_claimable boolean;
+  v_ref_kind text;
+  v_ref_date date;
   v_book_id text;
   v_chapter_id text;
   v_chapter_wc integer;
@@ -257,9 +261,21 @@ begin
     raise exception 'Invalid ref';
   end if;
 
-  select client_claimable into v_claimable from public.reward_rules where event_type = p_event;
+  select client_claimable, ref_kind into v_claimable, v_ref_kind from public.reward_rules where event_type = p_event;
   if v_claimable is distinct from true then
     raise exception 'Event % cannot be claimed by the client', p_event;
+  end if;
+
+  if v_ref_kind = 'date' then
+    begin
+      v_ref_date := p_ref::date;
+    exception when others then
+      raise exception 'Invalid date ref %', p_ref;
+    end;
+    if v_ref_date not between (now() at time zone 'utc')::date - 1
+                          and (now() at time zone 'utc')::date + 1 then
+      raise exception 'Date ref % out of range', p_ref;
+    end if;
   end if;
 
   if p_event in ('chapter_read', 'quiz_mastered') and position(':' in p_ref) > 0 then

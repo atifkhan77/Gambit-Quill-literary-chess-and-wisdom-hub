@@ -7,6 +7,7 @@ export type RewardEvent =
   | 'quiz_wager_won'
   | 'quiz_wager_lost'
   | 'puzzle_solved'
+  | 'daily_folio'
   | `ai_win:${string}`;
 
 export type MatchReportStatus =
@@ -14,6 +15,7 @@ export type MatchReportStatus =
   | 'disputed'
   | 'too_short'
   | 'pair_cap'
+  | 'capped'
   | 'settled'
   | 'queued';
 

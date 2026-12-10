@@ -87,6 +87,8 @@ export function ChessArena() {
     activePersona,
     pendingJoinRoomCode,
     clearPendingJoinRoomCode,
+    pendingPositionFen,
+    clearPendingPositionFen,
     unlockAndSelectTheme,
     unlockAndSelectPersona,
     spendInk,
@@ -94,14 +96,30 @@ export function ChessArena() {
     pushToast,
   } = useGame();
 
-  const gameRef = useRef<Chess>(new Chess());
-  const [fen, setFen] = useState<string>(DEFAULT_POSITION);
+  const initialCustomChess = useMemo(() => {
+    if (!pendingPositionFen) return null;
+    try {
+      return new Chess(pendingPositionFen);
+    } catch {
+      return null;
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const gameRef = useRef<Chess>(initialCustomChess ?? new Chess());
+  const [fen, setFen] = useState<string>(() =>
+    initialCustomChess ? initialCustomChess.fen() : DEFAULT_POSITION
+  );
   const [moveHistory, setMoveHistory] = useState<Move[]>([]);
   const [mode, setMode] = useState<'ai' | 'online' | 'pass-and-play'>(() =>
     pendingJoinRoomCode ? 'online' : 'ai'
   );
-  const [playerColor, setPlayerColor] = useState<Color>('w');
-  const [flipped, setFlipped] = useState<boolean>(false);
+  const [playerColor, setPlayerColor] = useState<Color>(() =>
+    initialCustomChess ? initialCustomChess.turn() : 'w'
+  );
+  const [flipped, setFlipped] = useState<boolean>(() =>
+    initialCustomChess ? initialCustomChess.turn() === 'b' : false
+  );
 
   const [selectedSquare, setSelectedSquare] = useState<Square | null>(null);
   const [focusedSq, setFocusedSq] = useState<Square>('e2');
@@ -133,6 +151,12 @@ export function ChessArena() {
       aiTimerRef.current = null;
     }
   }, []);
+
+  useEffect(() => {
+    if (pendingPositionFen) {
+      clearPendingPositionFen();
+    }
+  }, [pendingPositionFen, clearPendingPositionFen]);
 
   useEffect(() => {
     return () => clearAITimer();
@@ -1326,7 +1350,7 @@ export function ChessArena() {
                   </div>
                 </div>
                 {movePairs.length === 0 ? (
-                  <p className="py-4 text-center font-serif text-xs italic text-stone-400">
+                  <p className="py-4 text-center font-serif text-xs italic text-stone-600">
                     Make your opening move to record notation.
                   </p>
                 ) : (
@@ -1334,7 +1358,7 @@ export function ChessArena() {
                     <div className="grid grid-cols-[32px_1fr_1fr] gap-y-1 font-mono">
                       {movePairs.map((pair) => (
                         <div key={pair.moveNumber} className="contents">
-                          <span className="text-stone-400">{pair.moveNumber}.</span>
+                          <span className="text-stone-600">{pair.moveNumber}.</span>
                           <span className="font-semibold text-stone-800">{pair.white}</span>
                           <span className="font-semibold text-stone-600">{pair.black ?? ''}</span>
                         </div>

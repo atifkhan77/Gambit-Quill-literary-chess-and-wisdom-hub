@@ -1,4 +1,9 @@
-import type { ConceptMatchQuestion, QuizQuestion, SequenceOrderQuestion } from '../types/game';
+import type {
+  ConceptMatchQuestion,
+  FindMoveQuestion,
+  QuizQuestion,
+  SequenceOrderQuestion,
+} from '../types/game';
 
 export interface SequenceEvalResult {
   isCorrect: boolean;
@@ -48,6 +53,23 @@ export function evaluateConceptMatch(
   };
 }
 
+export interface FindMoveEvalResult {
+  isCorrect: boolean;
+  playedUci: string;
+}
+
+export function evaluateFindMove(
+  question: FindMoveQuestion,
+  playedUci: string
+): FindMoveEvalResult {
+  const norm = playedUci.trim().toLowerCase();
+  const isCorrect = question.acceptedUci.some((uci) => uci.toLowerCase() === norm);
+  return {
+    isCorrect,
+    playedUci: norm,
+  };
+}
+
 export function getQuestionFormatLabel(q: QuizQuestion): string {
   const level = q.cognitiveLevel ?? 'Comprehension';
   switch (q.type) {
@@ -57,6 +79,8 @@ export function getQuestionFormatLabel(q: QuizQuestion): string {
       return `${level} • Sequence Order`;
     case 'concept_match':
       return `${level} • Concept Match`;
+    case 'find_move':
+      return `${level} • Find the Move`;
     default:
       return `${level} • Conceptual Analysis`;
   }
@@ -83,4 +107,8 @@ export function isSequenceQuestion(q: QuizQuestion): q is SequenceOrderQuestion 
 
 export function isConceptMatchQuestion(q: QuizQuestion): q is ConceptMatchQuestion {
   return q.type === 'concept_match';
+}
+
+export function isFindMoveQuestion(q: QuizQuestion): q is FindMoveQuestion {
+  return q.type === 'find_move';
 }

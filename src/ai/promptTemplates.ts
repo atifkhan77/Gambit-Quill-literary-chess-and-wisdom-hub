@@ -104,6 +104,8 @@ export function buildTutorFollowUpPrompt(params: {
     answerKey = `Correct order: ${q.items.join(' -> ')}`;
   } else if (isConceptMatchQuestion(q)) {
     answerKey = `Correct pairs: ${q.pairs.map((p) => `${p.left} = ${p.right}`).join('; ')}`;
+  } else if (q.type === 'find_move') {
+    answerKey = `Accepted UCI moves: ${q.acceptedUci.join(', ')}`;
   } else {
     answerKey = `Correct option: "${q.options[q.correctIndex] ?? ''}"`;
   }

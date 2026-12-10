@@ -66,5 +66,4 @@ begin
   on conflict (user_id, event_type, ref_id) do nothing;
 
   return new;
-end;
-$$;
+end $$;

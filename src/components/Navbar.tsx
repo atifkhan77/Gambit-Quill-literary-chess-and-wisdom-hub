@@ -83,11 +83,10 @@ export function Navbar() {
                   key={id}
                   type="button"
                   onClick={() => setActiveTab(id)}
-                  className={`flex flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-lg px-3 py-2 text-sm font-medium transition-all cursor-pointer md:flex-initial ${
-                    isActive
-                      ? 'bg-stone-900 text-amber-50 shadow-sm'
-                      : 'text-stone-700 hover:bg-amber-900/10 hover:text-stone-900'
-                  }`}
+                  className={`flex flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-lg px-3 py-2 text-sm font-medium transition-all cursor-pointer md:flex-initial ${isActive
+                    ? 'bg-stone-900 text-amber-50 shadow-sm'
+                    : 'text-stone-700 hover:bg-amber-900/10 hover:text-stone-900'
+                    }`}
                 >
                   <Icon className="h-4 w-4 shrink-0" />
                   <span>{label}</span>
@@ -107,15 +106,14 @@ export function Navbar() {
                     ? 'Cloud sync failed; automatic retry scheduled'
                     : `Cloud sync (${syncStatus}) · Last synced: ${lastSyncLabel}`
                 }
-                className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-semibold shadow-xs ${
-                  syncStatus === 'error'
-                    ? 'border-rose-500/40 bg-rose-100 text-rose-900'
-                    : syncStatus === 'syncing'
+                className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-semibold shadow-xs ${syncStatus === 'error'
+                  ? 'border-rose-500/40 bg-rose-100 text-rose-900'
+                  : syncStatus === 'syncing'
                     ? 'border-amber-500/40 bg-amber-100 text-amber-900'
                     : syncStatus === 'offline'
-                    ? 'border-stone-400/40 bg-stone-100 text-stone-700'
-                    : 'border-emerald-500/35 bg-emerald-100/80 text-emerald-900'
-                }`}
+                      ? 'border-stone-400/40 bg-stone-100 text-stone-700'
+                      : 'border-emerald-500/35 bg-emerald-100/80 text-emerald-900'
+                  }`}
               >
                 {syncStatus === 'error' || syncStatus === 'offline' ? (
                   <CloudOff className="h-3 w-3" />
@@ -128,10 +126,10 @@ export function Navbar() {
                   {syncStatus === 'error'
                     ? 'Sync retrying'
                     : syncStatus === 'syncing'
-                    ? 'Syncing'
-                    : syncStatus === 'offline'
-                    ? 'Sync paused'
-                    : 'Synced'}
+                      ? 'Syncing'
+                      : syncStatus === 'offline'
+                        ? 'Sync paused'
+                        : 'Synced'}
                 </span>
               </div>
             )}
@@ -192,10 +190,10 @@ export function Navbar() {
               toast.variant === 'earn'
                 ? 'border-emerald-700/30 bg-emerald-950 text-emerald-50'
                 : toast.variant === 'spend'
-                ? 'border-amber-600/40 bg-stone-900 text-amber-50'
-                : toast.variant === 'unlock'
-                ? 'border-amber-500/40 bg-amber-950 text-amber-50'
-                : 'border-stone-700/30 bg-stone-800 text-stone-50';
+                  ? 'border-amber-600/40 bg-stone-900 text-amber-50'
+                  : toast.variant === 'unlock'
+                    ? 'border-amber-500/40 bg-amber-950 text-amber-50'
+                    : 'border-stone-700/30 bg-stone-800 text-stone-50';
 
             return (
               <div
@@ -209,11 +207,10 @@ export function Navbar() {
                 <div className="flex items-center gap-2 shrink-0">
                   {typeof toast.inkDelta === 'number' && toast.inkDelta !== 0 && (
                     <span
-                      className={`rounded-full px-2 py-0.5 text-xs font-bold tabular-nums ${
-                        toast.inkDelta > 0
-                          ? 'bg-emerald-500/25 text-emerald-200'
-                          : 'bg-amber-500/25 text-amber-200'
-                      }`}
+                      className={`rounded-full px-2 py-0.5 text-xs font-bold tabular-nums ${toast.inkDelta > 0
+                        ? 'bg-emerald-500/25 text-emerald-200'
+                        : 'bg-amber-500/25 text-amber-200'
+                        }`}
                     >
                       {toast.inkDelta > 0 ? `+${toast.inkDelta}` : toast.inkDelta} Ink
                     </span>

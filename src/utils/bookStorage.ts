@@ -111,6 +111,7 @@ function chapterNeedsConceptualUpgrade(ch: Chapter): boolean {
 }
 
 export function needsConceptualQuizUpgrade(book: Book): boolean {
+  if (book.kind === 'chess') return false;
   if (!Array.isArray(book.chapters) || book.chapters.length === 0) return false;
   return book.chapters.some(chapterNeedsConceptualUpgrade);
 }

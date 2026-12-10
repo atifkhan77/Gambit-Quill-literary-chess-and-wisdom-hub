@@ -25,6 +25,7 @@ import {
   type ParsedRawChapter,
 } from '../utils/bookParser';
 import { buildImportedBookWithAssets } from '../utils/contentGenerator';
+import { countPliesInPgn } from '../utils/profileUtils';
 
 const ACCENT_PALETTE = [
   '#7c2d12', // Burnt Sienna
@@ -332,7 +333,7 @@ export function BookImportModal({ onClose, onImported }: BookImportModalProps) {
             <input
               ref={fileInputRef}
               type="file"
-              accept=".txt,.md,.epub,.pdf,.docx,text/plain,text/markdown,application/epub+zip,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+              accept=".txt,.md,.epub,.pdf,.docx,.pgn,text/plain,text/markdown,application/epub+zip,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/x-chess-pgn,application/vnd.chess-pgn"
               className="hidden"
               onChange={(e) => {
                 const f = e.target.files?.[0];
@@ -382,7 +383,7 @@ export function BookImportModal({ onClose, onImported }: BookImportModalProps) {
                     Drop a book file here, or click to browse
                   </p>
                   <p className="mt-1 text-xs text-stone-500">
-                    Supports .pdf, .epub, .docx, .txt, and .md files up to 50 MB.
+                    Supports .pdf, .epub, .docx, .pgn, .txt, and .md files up to 50 MB.
                   </p>
                 </>
               )}
@@ -390,6 +391,11 @@ export function BookImportModal({ onClose, onImported }: BookImportModalProps) {
           </div>
         ) : (
           <div className="mt-5 space-y-5">
+            {parsedBook.importSummary && (
+              <div className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs font-medium text-amber-900">
+                {parsedBook.importSummary}
+              </div>
+            )}
             {/* Editable Metadata */}
             <div className="rounded-2xl border border-stone-200 bg-white p-4 space-y-3">
               <div className="flex items-center justify-between">
@@ -479,7 +485,11 @@ export function BookImportModal({ onClose, onImported }: BookImportModalProps) {
               ) : (
                 <div className="max-h-52 space-y-1.5 overflow-y-auto pr-1">
                   {chapters.map((ch, idx) => {
-                    const isShort = ch.wordCount < MIN_INK_WORD_COUNT;
+                    const isChessChapter = Boolean(ch.game);
+                    const plyCount = ch.game ? countPliesInPgn(ch.game.pgn) : 0;
+                    const isShort = isChessChapter
+                      ? plyCount < 20
+                      : ch.wordCount < MIN_INK_WORD_COUNT;
                     return (
                       <div
                         key={ch.id}
@@ -499,7 +509,10 @@ export function BookImportModal({ onClose, onImported }: BookImportModalProps) {
                                 : 'bg-emerald-100 text-emerald-800'
                             }`}
                           >
-                            {ch.wordCount}w {isShort ? '• Practice' : '• Ink Eligible'}
+                            {isChessChapter
+                              ? `${plyCount} plies`
+                              : `${ch.wordCount}w`}{' '}
+                            {isShort ? '• Practice' : '• Ink Eligible'}
                           </span>
                           <button
                             type="button"

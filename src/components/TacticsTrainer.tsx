@@ -269,7 +269,7 @@ export function TacticsTrainer() {
 
           <div className="sr-only" aria-live="polite" data-testid="tactics-live-announcer">
             {status === 'solved'
-              ? `Tactic solved! ${activePuzzle.explanation}`
+              ? `Solution found! ${activePuzzle.explanation}`
               : status === 'wrong'
                 ? 'Not the strongest move. Look for checks, captures, or undefended pieces.'
                 : `${turn === 'w' ? 'White' : 'Black'} to play for ${activePuzzle.title}.`}

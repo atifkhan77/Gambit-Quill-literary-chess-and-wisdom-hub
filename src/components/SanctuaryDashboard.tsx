@@ -11,10 +11,14 @@ import {
   RotateCcw,
   Sparkles,
 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { lazy, Suspense, useMemo, useState } from 'react';
 import { BOARD_THEMES } from '../data/seedData';
 import { useGame } from '../context/useGame';
 import type { Book } from '../types/game';
+
+const DailyFolioCard = lazy(() =>
+  import('../features/folio/DailyFolioCard').then((m) => ({ default: m.DailyFolioCard }))
+);
 
 const TODAY_SEED = (() => {
   const now = new Date();
@@ -137,6 +141,11 @@ export function SanctuaryDashboard() {
           </div>
         </div>
       </section>
+
+      {/* Today's Daily Folio */}
+      <Suspense fallback={null}>
+        <DailyFolioCard />
+      </Suspense>
 
       {/* Quote of the Day */}
       <section className="rounded-3xl border border-amber-900/15 bg-[#fffcf5] p-6 shadow-sm sm:p-8">
@@ -407,7 +416,7 @@ export function SanctuaryDashboard() {
           <button
             type="button"
             onClick={() => setConfirmReset(true)}
-            className="inline-flex items-center gap-1.5 text-xs text-stone-400 hover:text-stone-600 cursor-pointer"
+            className="inline-flex items-center gap-1.5 text-xs text-stone-600 hover:text-stone-800 cursor-pointer"
           >
             <RotateCcw className="h-3.5 w-3.5" />
             <span>Reset saved progress</span>

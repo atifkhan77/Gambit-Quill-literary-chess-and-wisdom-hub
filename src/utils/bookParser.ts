@@ -1,11 +1,21 @@
-import type { Chapter } from '../types/game';
+import type { Chapter, ChapterGame } from '../types/game';
+import { stripContentMarkers } from './contentMarkers';
+import { countPliesInPgn } from './profileUtils';
 
 export const MAX_BOOK_FILE_BYTES = 50 * 1024 * 1024; // 50 MB
 export const MAX_CHAPTERS_PER_BOOK = 80;
 export const MIN_INK_WORD_COUNT = 150;
+export const MIN_CHESS_CHAPTER_PLIES = 20;
 
-export function isChapterEligibleForInk(chapter?: Pick<Chapter, 'content' | 'wordCount'>): boolean {
+export function isChapterEligibleForInk(
+  chapter?: Pick<Chapter, 'content' | 'wordCount' | 'game' | 'quiz'>
+): boolean {
   if (!chapter) return true;
+  if (chapter.game) {
+    const plies = countPliesInPgn(chapter.game.pgn);
+    const hasFindMove = Boolean(chapter.quiz?.some((q) => q.type === 'find_move'));
+    return plies >= MIN_CHESS_CHAPTER_PLIES && hasFindMove;
+  }
   const wc = chapter.wordCount ?? countWords(chapter.content);
   return wc >= MIN_INK_WORD_COUNT;
 }
@@ -15,20 +25,23 @@ export interface ParsedRawChapter {
   title: string;
   content: string;
   wordCount: number;
+  game?: ChapterGame;
 }
 
 export interface ParsedRawBook {
   title: string;
   author: string;
   description: string;
+  kind?: 'prose' | 'chess';
+  importSummary?: string;
   chapters: ParsedRawChapter[];
   totalWords: number;
 }
 
-export type SupportedBookFormat = 'txt' | 'epub' | 'pdf' | 'docx';
+export type SupportedBookFormat = 'txt' | 'epub' | 'pdf' | 'docx' | 'pgn';
 
 export function countWords(text: string): number {
-  const cleaned = text.replace(/\[\[quote:[^|\]]+\|([^\]]+)\]\]/g, '$1').trim();
+  const cleaned = stripContentMarkers(text);
   if (!cleaned) return 0;
   return cleaned.split(/\s+/).filter(Boolean).length;
 }
@@ -207,6 +220,7 @@ export function detectBookFormat(file: Pick<File, 'name' | 'type'>): SupportedBo
   const lower = file.name.toLowerCase();
   const mime = (file.type || '').toLowerCase();
 
+  if (lower.endsWith('.pgn') || mime === 'application/x-chess-pgn') return 'pgn';
   if (lower.endsWith('.epub') || mime === 'application/epub+zip') return 'epub';
   if (lower.endsWith('.pdf') || mime === 'application/pdf') return 'pdf';
   if (
@@ -607,6 +621,10 @@ export async function parseBookFile(
 
   const format = detectBookFormat(file);
   switch (format) {
+    case 'pgn': {
+      const { parsePgnFile } = await import('./pgnParser');
+      return parsePgnFile(file, onProgress);
+    }
     case 'epub':
       return parseEpub(file, onProgress);
     case 'pdf':
@@ -618,7 +636,7 @@ export async function parseBookFile(
       return parseTxtOrMarkdown(file);
     default:
       throw new Error(
-        'Unsupported file format. Supports .pdf, .epub, .docx, .txt, and .md files up to 50 MB.'
+        'Unsupported file format. Supports .pdf, .epub, .docx, .pgn, .txt, and .md files up to 50 MB.'
       );
   }
 }

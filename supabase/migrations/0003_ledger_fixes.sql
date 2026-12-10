@@ -1,9 +1,8 @@
 -- Gambit & Quill — Migration 0003: Daily Cap Scoping & Resilient Signup Username Trigger
 -- Apply cleanly after 0002_ink_ledger.sql without mutating 0002 in-place.
 
--- 1 + 2: Daily Ink cap only counts and enforces client_claimable rewards.
--- Sign-up bonus, migration opening balance, and mutual multiplayer payouts
--- (bounded separately by report_match per-opponent daily limits) are excluded from the 400/day cap.
+-- 1 + 2: Daily Ink cap applies to (and counts) only client-claimable events.
+-- Multiplayer is limited by the per-opponent cap in report_match.
 create or replace function private.credit_ink(p_uid uuid, p_event text, p_ref text)
 returns boolean
 language plpgsql
@@ -60,7 +59,7 @@ end $$;
 
 revoke all on function private.credit_ink(uuid, text, text) from public, anon, authenticated;
 
--- 3: Always normalize / fallback email local-part usernames to satisfy check (char_length between 3 and 24)
+-- 3: Always produce a valid username (3–24 chars)
 create or replace function public.handle_new_user()
 returns trigger
 language plpgsql
