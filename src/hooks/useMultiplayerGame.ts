@@ -2,6 +2,12 @@ import { Chess, DEFAULT_POSITION, type Move, type PieceSymbol } from 'chess.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useGame } from '../context/useGame';
 import {
+  gradeScholarAnswer,
+  pickScholarQuestion,
+  type ActiveScholarQuestion,
+  type HostPendingScholarQuestion,
+} from '../features/scholarsClock/scholarsClock';
+import {
   applyAuthoritativeHostMove,
   applyTakebackOnGame,
   buildRematchState,
@@ -76,6 +82,8 @@ export function useMultiplayerGame() {
   const [pingMs, setPingMs] = useState<number | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isHost, setIsHost] = useState<boolean>(false);
+  const [activeScholarQuestion, setActiveScholarQuestion] = useState<ActiveScholarQuestion | null>(null);
+  const [scholarFeedback, setScholarFeedback] = useState<string | null>(null);
 
   const chessRef = useRef<Chess>(new Chess());
   const transportRef = useRef<MultiplayerTransport | null>(null);
@@ -83,12 +91,28 @@ export function useMultiplayerGame() {
   const isHostRef = useRef<boolean>(false);
   const roomSettingsRef = useRef<RoomSettings | null>(null);
   const disconnectTimerRef = useRef<number | null>(null);
+  const hostPendingScholarRef = useRef<HostPendingScholarQuestion | null>(null);
 
   const clearDisconnectTimer = useCallback(() => {
     if (disconnectTimerRef.current !== null) {
       window.clearTimeout(disconnectTimerRef.current);
       disconnectTimerRef.current = null;
     }
+  }, []);
+
+  const maybeIssueScholarQuestion = useCallback((nextState: MultiplayerGameState) => {
+    if (!isHostRef.current || !nextState.scholarsClock) return;
+    const plyCount = chessRef.current.history().length;
+    if (plyCount <= 0 || plyCount % 6 !== 0) return;
+    const picked = pickScholarQuestion(plyCount, nextState.activeTurn);
+    if (!picked) return;
+    hostPendingScholarRef.current = picked.pending;
+    setActiveScholarQuestion(picked.wireQuestion);
+    setScholarFeedback(null);
+    transportRef.current?.send({
+      type: 'SCHOLAR_QUESTION',
+      ...picked.wireQuestion,
+    });
   }, []);
 
   const syncState = useCallback((next: MultiplayerGameState) => {
@@ -127,6 +151,20 @@ export function useMultiplayerGame() {
 
       const plies = chessRef.current.history().length;
       const pgn = chessRef.current.pgn();
+
+      if (baseState.scholarsClock) {
+        syncState({
+          ...baseState,
+          status: 'ended',
+          gameOverReason: reason,
+          winner,
+          inkAwarded: 0,
+          settledNote: "Casual Scholar's Clock match (unrated, 0 Ink).",
+          pendingDrawOfferFrom: null,
+          pendingTakebackFrom: null,
+        });
+        return;
+      }
 
       syncState({
         ...baseState,
@@ -263,6 +301,55 @@ export function useMultiplayerGame() {
     endAndSettleMatch,
   ]);
 
+  const applyHostScholarGrade = useCallback(
+    (questionId: string, optionIndex: number, senderColor: 'w' | 'b') => {
+      if (!isHostRef.current) return;
+      const graded = gradeScholarAnswer({
+        pending: hostPendingScholarRef.current,
+        questionId,
+        optionIndex,
+        senderColor,
+      });
+      hostPendingScholarRef.current = graded.updatedPending;
+      if (!graded.accepted) return;
+
+      const cur = stateRef.current;
+      const nextWhite =
+        senderColor === 'w' ? cur.whiteTimeMs + graded.bonusMs : cur.whiteTimeMs;
+      const nextBlack =
+        senderColor === 'b' ? cur.blackTimeMs + graded.bonusMs : cur.blackTimeMs;
+      const updatedState: MultiplayerGameState = {
+        ...cur,
+        whiteTimeMs: nextWhite,
+        blackTimeMs: nextBlack,
+      };
+      syncState(updatedState);
+      transportRef.current?.send({
+        type: 'STATE_SYNC',
+        fen: updatedState.fen,
+        lastMove: updatedState.lastMove,
+        whiteTimeMs: nextWhite,
+        blackTimeMs: nextBlack,
+        activeTurn: updatedState.activeTurn,
+        serverTimestamp: Date.now(),
+      });
+      transportRef.current?.send({
+        type: 'SCHOLAR_OUTCOME',
+        id: questionId,
+        forColor: senderColor,
+        correct: graded.correct,
+        bonusMs: graded.bonusMs,
+      });
+      setActiveScholarQuestion(null);
+      setScholarFeedback(
+        graded.correct
+          ? `Scholar's Clock: +10s awarded to ${senderColor === 'w' ? 'White' : 'Black'}!`
+          : `Scholar's Clock: Incorrect — no bonus.`
+      );
+    },
+    [syncState]
+  );
+
   const handleIncomingMessage = useCallback(
     (msg: WireMessage) => {
       const s = stateRef.current;
@@ -366,6 +453,7 @@ export function useMultiplayerGame() {
             );
           } else {
             syncState(outcome.nextState);
+            maybeIssueScholarQuestion(outcome.nextState);
           }
           break;
         }
@@ -514,17 +602,62 @@ export function useMultiplayerGame() {
           );
           break;
         }
+
+        case 'SCHOLAR_QUESTION': {
+          if (isHostRef.current) return;
+          setActiveScholarQuestion({
+            id: msg.id,
+            prompt: msg.prompt,
+            options: msg.options,
+            forColor: msg.forColor,
+            issuedAt: msg.issuedAt,
+          });
+          setScholarFeedback(null);
+          break;
+        }
+
+        case 'SCHOLAR_ANSWER': {
+          if (!isHostRef.current) return;
+          const guestColor: 'w' | 'b' = s.localColor === 'w' ? 'b' : 'w';
+          applyHostScholarGrade(msg.id, msg.optionIndex, guestColor);
+          break;
+        }
+
+        case 'SCHOLAR_OUTCOME': {
+          if (isHostRef.current) return;
+          setActiveScholarQuestion(null);
+          setScholarFeedback(
+            msg.correct
+              ? `Scholar's Clock: +10s awarded to ${msg.forColor === 'w' ? 'White' : 'Black'}!`
+              : `Scholar's Clock: Incorrect — no bonus.`
+          );
+          break;
+        }
       }
     },
-    [clearDisconnectTimer, endAndSettleMatch, syncState, triggerSoundForMove]
+    [
+      applyHostScholarGrade,
+      clearDisconnectTimer,
+      endAndSettleMatch,
+      maybeIssueScholarQuestion,
+      syncState,
+      triggerSoundForMove,
+    ]
   );
 
   const createOnlineRoom = useCallback(
-    (hostColorPref: HostColorPreference, timeControl: TimeControlPreset) => {
+    (
+      hostColorPref: HostColorPreference,
+      timeControl: TimeControlPreset,
+      scholarsClock = false
+    ) => {
       cleanupTransport();
       setErrorMessage(null);
       setChatMessages([]);
       setMoveHistory([]);
+      setActiveScholarQuestion(null);
+      setScholarFeedback(null);
+      hostPendingScholarRef.current = null;
 
       const roomCode = generateRoomCode();
       const settings: RoomSettings = {
@@ -532,6 +665,7 @@ export function useMultiplayerGame() {
         hostProfile: publicBadge,
         hostColorPref,
         timeControl,
+        scholarsClock,
       };
       roomSettingsRef.current = settings;
       isHostRef.current = true;
@@ -543,6 +677,7 @@ export function useMultiplayerGame() {
         roomCode,
         hostProfile: publicBadge,
         timeControl,
+        scholarsClock,
         whiteTimeMs: timeControl.initialMs,
         blackTimeMs: timeControl.initialMs,
       };
@@ -617,6 +752,7 @@ export function useMultiplayerGame() {
           endAndSettleMatch(outcome.nextState, outcome.gameOver.winner, outcome.gameOver.reason);
         } else {
           syncState(outcome.nextState);
+          maybeIssueScholarQuestion(outcome.nextState);
         }
         return true;
       }
@@ -653,7 +789,7 @@ export function useMultiplayerGame() {
       });
       return true;
     },
-    [endAndSettleMatch, syncState, triggerSoundForMove]
+    [endAndSettleMatch, maybeIssueScholarQuestion, syncState, triggerSoundForMove]
   );
 
   const sendChatMessage = useCallback(
@@ -767,6 +903,25 @@ export function useMultiplayerGame() {
     syncState(INITIAL_LOBBY_STATE);
   }, [cleanupTransport, syncState]);
 
+  const answerScholarQuestion = useCallback(
+    (optionIndex: number) => {
+      if (!activeScholarQuestion) return;
+      const s = stateRef.current;
+      if (activeScholarQuestion.forColor !== s.localColor) return;
+      if (isHostRef.current) {
+        applyHostScholarGrade(activeScholarQuestion.id, optionIndex, s.localColor);
+      } else {
+        transportRef.current?.send({
+          type: 'SCHOLAR_ANSWER',
+          id: activeScholarQuestion.id,
+          optionIndex,
+        });
+        setActiveScholarQuestion(null);
+      }
+    },
+    [activeScholarQuestion, applyHostScholarGrade]
+  );
+
   return {
     gameState,
     moveHistory,
@@ -774,6 +929,9 @@ export function useMultiplayerGame() {
     pingMs,
     errorMessage,
     isHost,
+    activeScholarQuestion,
+    scholarFeedback,
+    answerScholarQuestion,
     displayClocks,
     createOnlineRoom,
     joinOnlineRoom,

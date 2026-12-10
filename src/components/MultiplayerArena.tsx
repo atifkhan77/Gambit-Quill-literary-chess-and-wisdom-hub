@@ -88,6 +88,9 @@ export function MultiplayerArena({
     pingMs,
     errorMessage,
     isHost,
+    activeScholarQuestion,
+    scholarFeedback,
+    answerScholarQuestion,
     displayClocks,
     createOnlineRoom,
     joinOnlineRoom,
@@ -107,6 +110,7 @@ export function MultiplayerArena({
     TIME_CONTROL_PRESETS[1]
   );
   const [hostColorPref, setHostColorPref] = useState<HostColorPreference>('random');
+  const [scholarsClock, setScholarsClock] = useState<boolean>(false);
   const [joinInput, setJoinInput] = useState<string>(() => parseJoinRoomCode(initialJoinCode));
   const [copiedInvite, setCopiedInvite] = useState(false);
 
@@ -363,12 +367,30 @@ export function MultiplayerArena({
                   ))}
                 </div>
               </div>
+              <label className="mt-4 flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50/70 p-3 text-xs cursor-pointer">
+                <input
+                  type="checkbox"
+                  data-testid="scholars-clock-toggle"
+                  checked={scholarsClock}
+                  onChange={(e) => setScholarsClock(e.target.checked)}
+                  className="mt-0.5 rounded border-stone-300"
+                />
+                <span>
+                  <strong className="block text-stone-900">
+                    Scholar&apos;s Clock (Casual Variant)
+                  </strong>
+                  <span className="text-stone-600">
+                    Every 6 plies, a literary question appears for +10s bonus clock time. Unrated,
+                    0 Ink.
+                  </span>
+                </span>
+              </label>
             </div>
 
             <button
               type="button"
               disabled={showOfflineWarning || gameState.status === 'connecting'}
-              onClick={() => createOnlineRoom(hostColorPref, selectedTimeControl)}
+              onClick={() => createOnlineRoom(hostColorPref, selectedTimeControl, scholarsClock)}
               className="mt-6 w-full rounded-xl bg-stone-900 px-5 py-3 text-sm font-semibold text-amber-50 transition hover:bg-stone-800 disabled:opacity-40 cursor-pointer"
             >
               Create Room
@@ -562,6 +584,48 @@ export function MultiplayerArena({
             <span className="font-semibold">
               Connection interrupted — waiting briefly for opponent to reconnect...
             </span>
+          </div>
+        )}
+
+        {/* Scholar's Clock Live Trivia Banner */}
+        {activeScholarQuestion && (
+          <div
+            data-testid="scholars-clock-banner"
+            className="mb-3 w-full max-w-[580px] rounded-2xl border border-amber-400 bg-amber-50 p-3.5 text-xs shadow-sm"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-bold uppercase tracking-wider text-amber-900">
+                Scholar&apos;s Clock (+10s) •{' '}
+                {activeScholarQuestion.forColor === gameState.localColor
+                  ? 'Your Question'
+                  : 'Opponent Answering...'}
+              </span>
+            </div>
+            <p className="mt-1.5 font-semibold text-stone-900">{activeScholarQuestion.prompt}</p>
+            {activeScholarQuestion.forColor === gameState.localColor && (
+              <div className="mt-2 grid gap-1.5 sm:grid-cols-2">
+                {activeScholarQuestion.options.map((opt, idx) => (
+                  <button
+                    key={idx}
+                    type="button"
+                    data-testid={`scholar-opt-${idx}`}
+                    onClick={() => answerScholarQuestion(idx)}
+                    className="rounded-lg border border-amber-300 bg-white px-2.5 py-1.5 text-left font-medium text-stone-800 hover:bg-amber-100 cursor-pointer"
+                  >
+                    {opt}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {scholarFeedback && !activeScholarQuestion && (
+          <div
+            data-testid="scholars-clock-feedback"
+            className="mb-3 w-full max-w-[580px] rounded-xl border border-emerald-300 bg-emerald-50 px-3.5 py-2 text-xs font-semibold text-emerald-900"
+          >
+            {scholarFeedback}
           </div>
         )}
 

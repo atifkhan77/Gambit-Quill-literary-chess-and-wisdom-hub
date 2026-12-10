@@ -38,6 +38,7 @@ export function createInitialPlayingState(
     activeTurn: 'w',
     lastTickTimestamp: nowMs,
     timeControl: settings.timeControl,
+    scholarsClock: Boolean(settings.scholarsClock),
     pendingDrawOfferFrom: null,
     pendingTakebackFrom: null,
     pendingRematchFrom: null,

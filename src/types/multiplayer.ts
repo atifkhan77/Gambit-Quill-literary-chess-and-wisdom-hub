@@ -21,6 +21,7 @@ export interface PublicPlayerBadge {
   avatarId: AvatarId;
   rating: number;
   literaryTitle: string;
+  title?: string;
 }
 
 export interface RoomSettings {
@@ -28,6 +29,7 @@ export interface RoomSettings {
   hostProfile: PublicPlayerBadge;
   hostColorPref: HostColorPreference;
   timeControl: TimeControlPreset;
+  scholarsClock?: boolean;
 }
 
 export interface ChatMessage {
@@ -53,6 +55,7 @@ export interface MultiplayerGameState {
   activeTurn: 'w' | 'b';
   lastTickTimestamp: number;
   timeControl: TimeControlPreset;
+  scholarsClock?: boolean;
   gameOverReason?:
     | 'checkmate'
     | 'timeout'
@@ -105,6 +108,26 @@ export type WireMessage =
       reason: MultiplayerGameState['gameOverReason'];
       winner: 'w' | 'b' | 'draw';
       fen: string;
+    }
+  | {
+      type: 'SCHOLAR_QUESTION';
+      id: string;
+      prompt: string;
+      options: string[];
+      forColor: 'w' | 'b';
+      issuedAt: number;
+    }
+  | {
+      type: 'SCHOLAR_ANSWER';
+      id: string;
+      optionIndex: number;
+    }
+  | {
+      type: 'SCHOLAR_OUTCOME';
+      id: string;
+      forColor: 'w' | 'b';
+      correct: boolean;
+      bonusMs: number;
     }
   | { type: 'PING'; ts: number }
   | { type: 'PONG'; ts: number };

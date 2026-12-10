@@ -1,15 +1,19 @@
 import { Chess, DEFAULT_POSITION, type Move } from 'chess.js';
 import {
   BarChart3,
+  BookMarked,
   ChevronFirst,
   ChevronLast,
   ChevronLeft,
   ChevronRight,
+  Loader2,
   X,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
+import { useAuth } from '../context/useAuth';
 import { useGame } from '../context/useGame';
 import { useAccessibleModal } from '../hooks/useAccessibleModal';
+import { readGeminiKey } from '../ai/geminiKeyStore';
 import { analyzeGameHistory, type MoveClassification } from '../utils/chessAI';
 import { ChessPiece } from './ChessPieces';
 
@@ -18,6 +22,10 @@ const RANKS = ['8', '7', '6', '5', '4', '3', '2', '1'] as const;
 
 interface GameReviewModalProps {
   moves: Move[];
+  whiteName?: string;
+  blackName?: string;
+  openingName?: string;
+  result?: '1-0' | '0-1' | '1/2-1/2' | '*';
   onClose: () => void;
 }
 
@@ -43,10 +51,73 @@ function evalToWhitePercent(evalCp: number): number {
   return Math.round(50 + (clamped / 1000) * 46);
 }
 
-export function GameReviewModal({ moves, onClose }: GameReviewModalProps) {
+export function GameReviewModal({
+  moves,
+  whiteName = 'White',
+  blackName = 'Black',
+  openingName,
+  result,
+  onClose,
+}: GameReviewModalProps) {
   const dialogRef = useAccessibleModal({ onClose });
-  const { activeTheme } = useGame();
+  const { user } = useAuth();
+  const { activeTheme, saveChronicleChapter } = useGame();
   const review = useMemo(() => analyzeGameHistory(moves), [moves]);
+  const [writingChronicle, setWritingChronicle] = useState(false);
+
+  const handleWriteChronicle = async () => {
+    if (writingChronicle || moves.length === 0) return;
+    setWritingChronicle(true);
+    try {
+      const replay = new Chess();
+      for (const m of moves) {
+        replay.move({ from: m.from, to: m.to, promotion: m.promotion });
+      }
+      const derivedResult: '1-0' | '0-1' | '1/2-1/2' | '*' =
+        result ??
+        (replay.isCheckmate()
+          ? replay.turn() === 'w'
+            ? '0-1'
+            : '1-0'
+          : replay.isDraw()
+            ? '1/2-1/2'
+            : '*');
+      const pgn = replay.pgn();
+      const [{ generateChronicle }, { formatChronicleContent }] = await Promise.all([
+        import('../features/chronicle/chronicleGenerator'),
+        import('../features/chronicle/chronicleTemplate'),
+      ]);
+      const geminiApiKey = user?.id ? readGeminiKey(user.id).apiKey : undefined;
+      const { draft } = await generateChronicle(
+        {
+          pgn,
+          whiteName,
+          blackName,
+          result: derivedResult,
+          openingName,
+          review,
+        },
+        { geminiApiKey }
+      );
+      const content = formatChronicleContent(draft, moves.length);
+      const saved = await saveChronicleChapter({
+        title: draft.title,
+        content,
+        game: {
+          pgn,
+          white: whiteName,
+          black: blackName,
+          event: 'Gambit & Quill Chronicle',
+          result: derivedResult,
+        },
+      });
+      if (saved) {
+        onClose();
+      }
+    } finally {
+      setWritingChronicle(false);
+    }
+  };
 
   // -1 = starting position, 0..plies.length - 1 = after that ply
   const [cursor, setCursor] = useState<number>(review.plies.length - 1);
@@ -77,16 +148,32 @@ export function GameReviewModal({ moves, onClose }: GameReviewModalProps) {
         </button>
 
         {/* Header */}
-        <div className="flex items-center gap-2.5 pr-8">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-stone-900 text-amber-200">
-            <BarChart3 className="h-5 w-5" />
+        <div className="flex flex-wrap items-center justify-between gap-3 pr-10">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-stone-900 text-amber-200">
+              <BarChart3 className="h-5 w-5" />
+            </div>
+            <div>
+              <h2 className="font-display text-2xl font-bold text-stone-900">Game Review</h2>
+              <p className="text-xs text-stone-500">
+                Engine evaluation, accuracy breakdown, and move-by-move inspection
+              </p>
+            </div>
           </div>
-          <div>
-            <h2 className="font-display text-2xl font-bold text-stone-900">Game Review</h2>
-            <p className="text-xs text-stone-500">
-              Engine evaluation, accuracy breakdown, and move-by-move inspection
-            </p>
-          </div>
+          <button
+            type="button"
+            data-testid="write-chronicle-btn"
+            disabled={writingChronicle || moves.length === 0}
+            onClick={() => void handleWriteChronicle()}
+            className="inline-flex items-center gap-2 rounded-xl bg-stone-900 px-4 py-2 text-xs font-bold text-amber-50 hover:bg-stone-800 disabled:opacity-40 cursor-pointer"
+          >
+            {writingChronicle ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <BookMarked className="h-4 w-4 text-amber-300" />
+            )}
+            <span>Write the Chronicle</span>
+          </button>
         </div>
 
         <div className="mt-6 grid gap-6 md:grid-cols-[auto_minmax(0,1fr)]">

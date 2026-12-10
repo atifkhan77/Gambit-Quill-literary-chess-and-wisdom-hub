@@ -50,6 +50,7 @@ export function BookImportModal({ onClose, onImported }: BookImportModalProps) {
   const [isDragging, setIsDragging] = useState(false);
   const [isParsing, setIsParsing] = useState(false);
   const [parseStatus, setParseStatus] = useState<string>('Extracting pages...');
+  const [sourceFormat, setSourceFormat] = useState<string>('txt');
   const [isGenerating, setIsGenerating] = useState(false);
   const dialogRef = useAccessibleModal({ onClose, disabled: isGenerating });
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
@@ -77,6 +78,8 @@ export function BookImportModal({ onClose, onImported }: BookImportModalProps) {
   const handleFile = async (file: File) => {
     setError(null);
     setParseStatus('Extracting pages...');
+    const ext = file.name.split('.').pop()?.toLowerCase() ?? 'txt';
+    setSourceFormat(ext);
     setIsParsing(true);
     try {
       const { parseBookFile } = await import('../utils/bookParser');
@@ -131,7 +134,7 @@ export function BookImportModal({ onClose, onImported }: BookImportModalProps) {
         );
       }
 
-      const saved = await importCustomBook(book, quotes);
+      const saved = await importCustomBook(book, quotes, sourceFormat);
       if (saved) {
         onImported(book.id, book.chapters[0]?.id);
       }

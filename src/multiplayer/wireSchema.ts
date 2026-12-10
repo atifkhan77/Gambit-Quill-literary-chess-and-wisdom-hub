@@ -14,6 +14,7 @@ const PublicPlayerBadgeSchema = z.object({
   avatarId: z.enum(['quill', 'knight', 'owl', 'crown', 'lantern', 'rook']),
   rating: z.number().finite().min(100).max(4000),
   literaryTitle: z.string().min(1).max(64),
+  title: z.string().min(1).max(32).optional(),
 });
 
 const TimeControlPresetSchema = z.object({
@@ -55,6 +56,7 @@ const MultiplayerGameStateSchema = z.object({
   activeTurn: z.enum(['w', 'b']),
   lastTickTimestamp: z.number().finite().nonnegative(),
   timeControl: TimeControlPresetSchema,
+  scholarsClock: z.boolean().optional(),
   gameOverReason: GameOverReasonSchema.optional(),
   winner: z.enum(['w', 'b', 'draw']).optional(),
   inkAwarded: z.number().finite().min(0).max(1000).optional(),
@@ -120,6 +122,26 @@ const WireMessageSchema = z.discriminatedUnion('type', [
     winner: z.enum(['w', 'b', 'draw']),
     fen: z.string().min(10).max(200),
   }),
+  z.object({
+    type: z.literal('SCHOLAR_QUESTION'),
+    id: z.string().min(1).max(80),
+    prompt: z.string().min(1).max(320),
+    options: z.array(z.string().min(1).max(200)).min(2).max(4),
+    forColor: z.enum(['w', 'b']),
+    issuedAt: z.number().finite().nonnegative(),
+  }),
+  z.object({
+    type: z.literal('SCHOLAR_ANSWER'),
+    id: z.string().min(1).max(80),
+    optionIndex: z.number().int().min(0).max(3),
+  }),
+  z.object({
+    type: z.literal('SCHOLAR_OUTCOME'),
+    id: z.string().min(1).max(80),
+    forColor: z.enum(['w', 'b']),
+    correct: z.boolean(),
+    bonusMs: z.number().finite().min(0).max(60_000),
+  }),
   z.object({ type: z.literal('PING'), ts: z.number().finite().nonnegative() }),
   z.object({ type: z.literal('PONG'), ts: z.number().finite().nonnegative() }),
 ]);
@@ -134,6 +156,7 @@ const GUEST_TO_HOST_ALLOWED = new Set<WireMessage['type']>([
   'RESIGN',
   'OFFER_REMATCH',
   'ACCEPT_REMATCH',
+  'SCHOLAR_ANSWER',
   'CHAT_OR_QUOTE',
   'PING',
   'PONG',
@@ -152,6 +175,8 @@ const HOST_TO_GUEST_ALLOWED = new Set<WireMessage['type']>([
   'RESIGN',
   'OFFER_REMATCH',
   'ACCEPT_REMATCH',
+  'SCHOLAR_QUESTION',
+  'SCHOLAR_OUTCOME',
   'CHAT_OR_QUOTE',
   'PING',
   'PONG',

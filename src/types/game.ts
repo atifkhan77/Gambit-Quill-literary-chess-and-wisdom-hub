@@ -81,6 +81,7 @@ export interface Book {
   source?: BookSource;
   ownerUserId?: string;
   importedAt?: number;
+  authorPersona?: LiteraryPersona;
   chapters: Chapter[];
 }
 
@@ -225,6 +226,19 @@ export type NavTab = 'sanctuary' | 'chess' | 'tactics' | 'library' | 'quotes';
 export type ReaderFontSize = 'small' | 'medium' | 'large';
 export type ReaderPaperTheme = 'light' | 'sepia' | 'dark';
 
+export interface AchievementStats {
+  winsVsAureliusNoUndo: number;
+  winsVsHolmesPlusNoHints: number;
+  puzzlesSolvedDate: string;
+  puzzlesSolvedToday: number;
+  findMoveCorrectCount: number;
+  retiredReviewCount: number;
+  importedFormats: string[];
+  darkThemeChaptersRead: number;
+  folioStreak: number;
+  folioCompletedCount: number;
+}
+
 export interface PlayerState {
   ink: number;
   readChapters: string[];
@@ -250,6 +264,8 @@ export interface PlayerState {
   customQuotes: Quote[];
   generatorConfig: GeneratorConfig;
   profile: PlayerProfile;
+  unlockedAchievementIds?: string[];
+  achievementStats?: AchievementStats;
 }
 
 export interface ToastNotification {

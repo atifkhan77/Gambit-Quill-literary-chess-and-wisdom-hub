@@ -67,7 +67,7 @@ test.describe('Phase 1: Daily Folio (Offline, Rewards & Share)', () => {
 
     await expect(page.getByText('Daily Trio (3/3)')).toBeVisible();
     await expect(page.getByTestId('folio-streak-badge')).toContainText('1-day streak');
-    await expect(page.getByTestId('ink-balance')).toHaveText('45');
+    await expect(page.getByTestId('ink-balance')).toHaveText('55');
 
     // Share button works cleanly without throwing
     await page.getByTestId('folio-share-btn').click();
@@ -75,7 +75,7 @@ test.describe('Phase 1: Daily Folio (Offline, Rewards & Share)', () => {
     // Bring back online & reload to confirm idempotency (Ink stays 45)
     await context.setOffline(false);
     await page.reload();
-    await expect(page.getByTestId('ink-balance')).toHaveText('45');
+    await expect(page.getByTestId('ink-balance')).toHaveText('55');
     await expect(page.getByText('Daily Trio (3/3)')).toBeVisible();
     expect(pageErrors).toEqual([]);
   });

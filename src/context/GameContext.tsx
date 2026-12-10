@@ -1,6 +1,23 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { LITERARY_PERSONAS } from '../data/personasData';
 import { AI_DIFFICULTIES, BOARD_THEMES, BOOKS, QUOTES } from '../data/seedData';
+import {
+  evaluateAchievements,
+  type AchievementEvent,
+} from '../features/achievements/achievementEngine';
+import {
+  countRetiredItems,
+  createReviewItem,
+  getDueReviewItems,
+  makeReviewItemId,
+  scheduleReviewOutcome,
+  type ReviewItem,
+} from '../features/review/reviewScheduler';
+import {
+  clearReviewItemsForUser,
+  getReviewItemsForUser,
+  upsertReviewItem,
+} from '../features/review/reviewStore';
 import { supabase } from '../lib/supabaseClient';
 import { parseJoinRoomCode } from '../multiplayer/peerTransport';
 import {
@@ -16,7 +33,9 @@ import type {
   AuthUser,
   AvatarId,
   Book,
+  ChapterGame,
   GeneratorConfig,
+  LiteraryPersona,
   NavTab,
   PlayerProfile,
   PlayerState,
@@ -84,6 +103,7 @@ export function GameProvider({
   const [playerCore, setPlayerCore] = useState<PlayerState>(() => loadUserPlayerState(user));
   const playerCoreRef = useRef<PlayerState>(playerCore);
   const [customBooks, setCustomBooks] = useState<Book[]>([]);
+  const [reviewItems, setReviewItems] = useState<ReviewItem[]>([]);
   const [pendingJoinRoomCode, setPendingJoinRoomCode] = useState<string>(
     getInitialDeepLinkRoomCode
   );
@@ -303,6 +323,9 @@ export function GameProvider({
       }
     }
     void hydrateUserAssets();
+    void getReviewItemsForUser(user.id).then((items) => {
+      if (active) setReviewItems(items);
+    });
     return () => {
       active = false;
     };
@@ -492,6 +515,120 @@ export function GameProvider({
     [inkService, updatePlayerCore]
   );
 
+  const runAchievementEvent = useCallback(
+    (event: AchievementEvent) => {
+      const evalResult = evaluateAchievements(playerCoreRef.current, event);
+      if (
+        evalResult.newlyUnlocked.length === 0 &&
+        JSON.stringify(evalResult.nextStats) === JSON.stringify(playerCoreRef.current.achievementStats)
+      ) {
+        return;
+      }
+
+      const bonusInk = evalResult.newlyUnlocked.reduce((sum, a) => sum + a.inkReward, 0);
+      updatePlayerCore((prev) => {
+        const already = new Set(prev.unlockedAchievementIds ?? []);
+        const fresh = evalResult.newlyUnlocked.filter((a) => !already.has(a.id));
+        const actualBonus = fresh.reduce((sum, a) => sum + a.inkReward, 0);
+        let ledger = prev.profile.inkLedger;
+        for (const ach of fresh) {
+          ledger = appendInkTransaction(ledger, {
+            amount: ach.inkReward,
+            reason: `Achievement: ${ach.title}`,
+          });
+        }
+        return {
+          ...prev,
+          ink: prev.ink + actualBonus,
+          achievementStats: evalResult.nextStats,
+          unlockedAchievementIds: Array.from(
+            new Set([...(prev.unlockedAchievementIds ?? []), ...fresh.map((a) => a.id)])
+          ),
+          profile: {
+            ...prev.profile,
+            inkLedger: ledger,
+          },
+        };
+      });
+
+      if (bonusInk > 0) {
+        for (const ach of evalResult.newlyUnlocked) {
+          pushToast(`Achievement Unlocked: ${ach.title}`, 'unlock', ach.inkReward);
+          void syncServerAward(`achievement:${ach.id}` as RewardEvent, ach.id);
+        }
+      }
+    },
+    [pushToast, syncServerAward, updatePlayerCore]
+  );
+
+  const dueReviewItems = useMemo(() => getDueReviewItems(reviewItems), [reviewItems]);
+
+  const enqueueReviewItem = useCallback(
+    async (
+      input:
+        | { kind: 'question'; bookId: string; chapterId: string; questionId: string }
+        | { kind: 'puzzle'; puzzleId: string },
+      dueImmediately = false
+    ) => {
+      const fullInput = { ...input, ownerUserId: user.id };
+      const id = makeReviewItemId(fullInput);
+      const existing = reviewItems.find((r) => r.id === id);
+      const nextItem = existing
+        ? {
+          ...scheduleReviewOutcome(existing, false),
+          ...(dueImmediately ? { dueAt: Date.now() } : {}),
+        }
+        : createReviewItem(fullInput, Date.now(), { dueImmediately });
+      setReviewItems((prev) => [...prev.filter((r) => r.id !== id), nextItem]);
+      await upsertReviewItem(nextItem);
+    },
+    [reviewItems, user.id]
+  );
+
+  const recordReviewOutcome = useCallback(
+    async (itemId: string, correct: boolean) => {
+      const target = reviewItems.find((r) => r.id === itemId);
+      if (!target) return;
+      const updated = scheduleReviewOutcome(target, correct);
+      const nextList = reviewItems.map((r) => (r.id === itemId ? updated : r));
+      setReviewItems(nextList);
+      await upsertReviewItem(updated);
+      if (updated.retired) {
+        runAchievementEvent({
+          type: 'review_retired',
+          retiredTotal: countRetiredItems(nextList),
+        });
+      }
+    },
+    [reviewItems, runAchievementEvent]
+  );
+
+  const claimReviewSessionReward = useCallback(
+    (reviewedCount: number): boolean => {
+      if (reviewedCount < 5) return false;
+      const dateISO = new Date().toISOString().slice(0, 10);
+      const reason = `Daily Review Session (${dateISO})`;
+      const already = playerCoreRef.current.profile.inkLedger.some((tx) => tx.reason === reason);
+      if (already) return false;
+
+      updatePlayerCore((prev) => ({
+        ...prev,
+        ink: prev.ink + 10,
+        profile: {
+          ...prev.profile,
+          inkLedger: appendInkTransaction(prev.profile.inkLedger, {
+            amount: 10,
+            reason,
+          }),
+        },
+      }));
+      pushToast('Daily Review Session complete!', 'earn', 10);
+      void syncServerAward('review_session', dateISO);
+      return true;
+    },
+    [pushToast, syncServerAward, updatePlayerCore]
+  );
+
   const consumePendingReaderOpen = useCallback(() => {
     setPendingReaderOpen(false);
   }, []);
@@ -558,9 +695,13 @@ export function GameProvider({
       } else {
         pushToast('Short Excerpt (<150 words) — Practice Mode (0 Ink)', 'info');
       }
+      runAchievementEvent({
+        type: 'chapter_read',
+        paperTheme: playerCoreRef.current.readerPreferences.paperTheme,
+      });
       return true;
     },
-    [allBooks, pushToast, syncServerAward, updatePlayerCore]
+    [allBooks, pushToast, runAchievementEvent, syncServerAward, updatePlayerCore]
   );
 
   const completeChapterQuiz = useCallback(
@@ -571,6 +712,7 @@ export function GameProvider({
       bonusOptions?: {
         streakBonusInk?: number;
         wagerDeltaInk?: number;
+        findMoveCorrectDelta?: number;
       }
     ) => {
       const passed = scorePercent >= 70;
@@ -724,6 +866,11 @@ export function GameProvider({
         }
       }
 
+      runAchievementEvent({
+        type: 'quiz_mastered',
+        findMoveCorrectDelta: bonusOptions?.findMoveCorrectDelta,
+      });
+
       return {
         passed: true,
         newlyMastered: !alreadyMastered,
@@ -732,7 +879,7 @@ export function GameProvider({
         isShortExcerpt: !eligible,
       };
     },
-    [allBooks, allQuotes, pushToast, syncServerAward, updatePlayerCore]
+    [allBooks, allQuotes, pushToast, runAchievementEvent, syncServerAward, updatePlayerCore]
   );
 
   const unlockQuote = useCallback(
@@ -748,9 +895,10 @@ export function GameProvider({
         };
       });
       pushToast(customMessage ?? `Quote saved to Vault: "${quote.tag}"`, 'unlock');
+      runAchievementEvent({ type: 'quote_unlocked' });
       return true;
     },
-    [allQuotes, pushToast, updatePlayerCore]
+    [allQuotes, pushToast, runAchievementEvent, updatePlayerCore]
   );
 
   const toggleFavoriteQuote = useCallback(
@@ -873,8 +1021,21 @@ export function GameProvider({
     [updatePlayerCore]
   );
 
+  const authorPersonas = useMemo(
+    () =>
+      customBooks
+        .map((b) => b.authorPersona)
+        .filter((p): p is LiteraryPersona => Boolean(p)),
+    [customBooks]
+  );
+
   const unlockAndSelectPersona = useCallback(
     async (personaId: string): Promise<boolean> => {
+      const authorMatch = authorPersonas.find((p) => p.id === personaId);
+      if (authorMatch) {
+        updatePlayerCore((prev) => ({ ...prev, activePersonaId: personaId }));
+        return true;
+      }
       const persona = LITERARY_PERSONAS.find((p) => p.id === personaId);
       if (!persona) return false;
       const cur = playerCoreRef.current;
@@ -919,7 +1080,7 @@ export function GameProvider({
       pushToast(`Unlocked opponent: ${persona.name}!`, 'spend', -persona.unlockCost);
       return true;
     },
-    [inkService, pushToast, updatePlayerCore]
+    [authorPersonas, inkService, pushToast, updatePlayerCore]
   );
 
   const recordChessResult = useCallback(
@@ -927,13 +1088,17 @@ export function GameProvider({
       outcome: 'win' | 'loss' | 'draw',
       mode: 'ai' | 'pass-and-play',
       personaOrDiff: string | AIDifficulty = 'aurelius',
-      gameRefId?: string
+      gameRefId?: string,
+      options?: { usedUndo?: boolean; usedHint?: boolean }
     ) => {
-      const persona = LITERARY_PERSONAS.find((p) => p.id === personaOrDiff);
+      const persona =
+        LITERARY_PERSONAS.find((p) => p.id === personaOrDiff) ??
+        authorPersonas.find((p) => p.id === personaOrDiff);
       const diffConfig = AI_DIFFICULTIES.find((d) => d.id === personaOrDiff);
       const rewardInk = persona?.rewardInk ?? diffConfig?.rewardInk ?? 15;
       const opponentLabel = persona?.name ?? diffConfig?.name ?? 'AI';
       const personaKey = persona?.id ?? 'aurelius';
+      const serverEventKey = personaKey.startsWith('author:') ? 'author' : personaKey;
 
       const cur = playerCoreRef.current;
       const inkEarned = mode === 'ai' && outcome === 'win' ? rewardInk : 0;
@@ -983,12 +1148,18 @@ export function GameProvider({
           'earn',
           inkEarned
         );
-        void syncServerAward(`ai_win:${personaKey}`, gameRefId ?? generateUuid());
+        void syncServerAward(`ai_win:${serverEventKey}`, gameRefId ?? generateUuid());
+        runAchievementEvent({
+          type: 'ai_win',
+          personaId: personaKey,
+          usedUndo: Boolean(options?.usedUndo),
+          usedHint: Boolean(options?.usedHint),
+        });
       }
 
       return { inkEarned, unlockedQuoteIds: newlyUnlockedQuotes };
     },
-    [allQuotes, pushToast, syncServerAward, updatePlayerCore]
+    [allQuotes, authorPersonas, pushToast, runAchievementEvent, syncServerAward, updatePlayerCore]
   );
 
   const settleMultiplayerMatch = useCallback(
@@ -1080,9 +1251,10 @@ export function GameProvider({
       };
 
       pushToast(noteByStatus[reportStatus], 'info');
+      runAchievementEvent({ type: 'multiplayer_finished' });
       return { inkAwarded: 0, note: noteByStatus[reportStatus] };
     },
-    [inkService, pushToast, updatePlayerCore, user.id, user.isGuest]
+    [inkService, pushToast, runAchievementEvent, updatePlayerCore, user.id, user.isGuest]
   );
 
   const recordPuzzleSolved = useCallback(
@@ -1110,17 +1282,21 @@ export function GameProvider({
       if (!alreadySolved) {
         pushToast(`Puzzle Solved! Tactics Rating +${ratingGain}`, 'earn', rewardInk);
         void syncServerAward('puzzle_solved', puzzleId);
+        runAchievementEvent({
+          type: 'puzzle_solved',
+          todayDate: new Date().toISOString().slice(0, 10),
+        });
       } else {
         pushToast('Puzzle solved again (Practice).', 'info');
       }
 
       return { newlySolved: !alreadySolved, inkEarned };
     },
-    [pushToast, syncServerAward, updatePlayerCore]
+    [pushToast, runAchievementEvent, syncServerAward, updatePlayerCore]
   );
 
   const claimDailyFolioReward = useCallback(
-    async (dateISO: string): Promise<boolean> => {
+    async (dateISO: string, streak = 1): Promise<boolean> => {
       const refReason = `Daily Folio (${dateISO})`;
       const alreadyCredited = playerCoreRef.current.profile.inkLedger.some(
         (tx) => tx.reason === refReason
@@ -1139,10 +1315,11 @@ export function GameProvider({
         },
       }));
       pushToast('Daily Folio completed!', 'earn', 20);
+      runAchievementEvent({ type: 'folio_completed', streak });
       await syncServerAward('daily_folio', dateISO);
       return true;
     },
-    [pushToast, syncServerAward, updatePlayerCore]
+    [pushToast, runAchievementEvent, syncServerAward, updatePlayerCore]
   );
 
   const setReaderPreferences = useCallback(
@@ -1212,7 +1389,7 @@ export function GameProvider({
   );
 
   const importCustomBook = useCallback(
-    async (book: Book, quotes: Quote[]): Promise<boolean> => {
+    async (book: Book, quotes: Quote[], format?: string): Promise<boolean> => {
       const scopedBook: Book = { ...book, ownerUserId: user.id, source: 'custom' };
       const scopedQuotes = quotes.map((q) => ({ ...q, ownerUserId: user.id, isCustom: true }));
 
@@ -1243,9 +1420,92 @@ export function GameProvider({
       setSelectedBookId(scopedBook.id);
       setSelectedChapterId(scopedBook.chapters[0]?.id ?? null);
       pushToast(`Imported "${scopedBook.title}" (${scopedBook.chapters.length} chapters)!`, 'unlock');
+      if (format) {
+        runAchievementEvent({ type: 'book_imported', format });
+      }
       return true;
     },
-    [pushToast, updatePlayerCore, user.id]
+    [pushToast, runAchievementEvent, updatePlayerCore, user.id]
+  );
+
+  const saveChronicleChapter = useCallback(
+    async (params: {
+      title: string;
+      content: string;
+      game: ChapterGame;
+    }): Promise<{ bookId: string; chapterId: string } | null> => {
+      const chronicleBookId = `book-chronicles-${user.id}`;
+      const existing = customBooks.find((b) => b.id === chronicleBookId);
+      const chapterId = `chronicle-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      const newChapter = {
+        id: chapterId,
+        chapterNumber: (existing?.chapters.length ?? 0) + 1,
+        title: params.title,
+        content: params.content,
+        featuredQuoteIds: [],
+        quiz: [],
+        wordCount: params.content.split(/\s+/).filter(Boolean).length,
+        game: params.game,
+      };
+
+      const nextBook: Book = existing
+        ? { ...existing, kind: 'chess', chapters: [...existing.chapters, newChapter] }
+        : {
+          id: chronicleBookId,
+          title: 'My Chronicles',
+          author: playerCoreRef.current.profile.username,
+          coverAccentColor: 'from-amber-800 to-stone-900',
+          genre: 'Game Chronicles',
+          description: 'Annotated chapters generated from your own chess games.',
+          kind: 'chess',
+          source: 'custom',
+          ownerUserId: user.id,
+          importedAt: Date.now(),
+          chapters: [newChapter],
+        };
+
+      try {
+        await saveCustomBookForUser(nextBook, user.id, []);
+        setCustomBooks((prev) =>
+          existing ? prev.map((b) => (b.id === chronicleBookId ? nextBook : b)) : [...prev, nextBook]
+        );
+        setSelectedBookId(chronicleBookId);
+        setSelectedChapterId(chapterId);
+        setPendingReaderOpen(true);
+        setActiveTab('library');
+        pushToast(`Chronicle saved to "My Chronicles"`, 'unlock');
+        return { bookId: chronicleBookId, chapterId };
+      } catch {
+        pushToast('Could not save chronicle to IndexedDB.', 'info');
+        return null;
+      }
+    },
+    [customBooks, pushToast, user.id]
+  );
+
+  const claimChapterChallengeReward = useCallback(
+    (bookId: string, chapterId: string): boolean => {
+      const refId = `${bookId}:${chapterId}`;
+      const reason = `Chapter Challenge (${refId})`;
+      const already = playerCoreRef.current.profile.inkLedger.some((tx) => tx.reason === reason);
+      if (already) return false;
+
+      updatePlayerCore((prev) => ({
+        ...prev,
+        ink: prev.ink + 10,
+        profile: {
+          ...prev.profile,
+          inkLedger: appendInkTransaction(prev.profile.inkLedger, {
+            amount: 10,
+            reason,
+          }),
+        },
+      }));
+      pushToast('Chapter Challenge mastered!', 'earn', 10);
+      void syncServerAward('chapter_challenge', refId);
+      return true;
+    },
+    [pushToast, syncServerAward, updatePlayerCore]
   );
 
   const deleteCustomBook = useCallback(
@@ -1260,10 +1520,13 @@ export function GameProvider({
           .map((q) => q.id)
       );
 
+      const deletedPersonaId = `author:${bookId}`;
       void deleteCustomBookForUser(bookId, user.id);
       setCustomBooks((prev) => prev.filter((b) => b.id !== bookId));
       updatePlayerCore((prev) => ({
         ...prev,
+        activePersonaId:
+          prev.activePersonaId === deletedPersonaId ? LITERARY_PERSONAS[0].id : prev.activePersonaId,
         customQuotes: prev.customQuotes.filter((q) => q.bookId !== bookId),
         readChapters: prev.readChapters.filter((id) => !removedChapterIds.has(id)),
         masteredChapters: prev.masteredChapters.filter((id) => !removedChapterIds.has(id)),
@@ -1372,10 +1635,12 @@ export function GameProvider({
     playerCoreRef.current = fresh;
     setPlayerCore(fresh);
     setCustomBooks([]);
+    setReviewItems([]);
     setSelectedBookId(BOOKS[0].id);
     setSelectedChapterId(BOOKS[0].chapters[0].id);
     localStorage.removeItem(getUserStorageKey(user.id));
     void clearCustomBooksForUser(user.id);
+    void clearReviewItemsForUser(user.id);
     pushToast('Progress reset to a fresh ledger.', 'info');
   }, [pushToast, user]);
 
@@ -1384,9 +1649,28 @@ export function GameProvider({
     [playerCore.activeThemeId]
   );
 
+  const challengeBookAuthor = useCallback(
+    async (bookId: string, strength: AIDifficulty) => {
+      const targetBook = customBooks.find((b) => b.id === bookId);
+      if (!targetBook || targetBook.kind === 'chess') return;
+      const { buildAuthorPersona } = await import('../features/authorPersona/buildAuthorPersona');
+      const persona = buildAuthorPersona(targetBook, strength);
+      const updatedBook: Book = { ...targetBook, authorPersona: persona };
+      await saveCustomBookForUser(updatedBook, user.id, []);
+      setCustomBooks((prev) => prev.map((b) => (b.id === bookId ? updatedBook : b)));
+      updatePlayerCore((prev) => ({ ...prev, activePersonaId: persona.id }));
+      setActiveTab('chess');
+      pushToast(`Challenging ${persona.name} (${persona.title})!`, 'unlock');
+    },
+    [customBooks, pushToast, updatePlayerCore, user.id]
+  );
+
   const activePersona = useMemo(
-    () => LITERARY_PERSONAS.find((p) => p.id === playerCore.activePersonaId) ?? LITERARY_PERSONAS[0],
-    [playerCore.activePersonaId]
+    () =>
+      LITERARY_PERSONAS.find((p) => p.id === playerCore.activePersonaId) ??
+      authorPersonas.find((p) => p.id === playerCore.activePersonaId) ??
+      LITERARY_PERSONAS[0],
+    [authorPersonas, playerCore.activePersonaId]
   );
 
   const value: GameContextValue = {
@@ -1408,6 +1692,8 @@ export function GameProvider({
     openBookChapter,
     activeTheme,
     activePersona,
+    authorPersonas,
+    challengeBookAuthor,
     profileModalOpen,
     setProfileModalOpen,
     hasLegacyGuestData,
@@ -1429,10 +1715,17 @@ export function GameProvider({
     settleMultiplayerMatch,
     recordPuzzleSolved,
     claimDailyFolioReward,
+    reviewItems,
+    dueReviewItems,
+    enqueueReviewItem,
+    recordReviewOutcome,
+    claimReviewSessionReward,
     setReaderPreferences,
     updateProfile,
     restoreProfileBackup,
     importCustomBook,
+    saveChronicleChapter,
+    claimChapterChallengeReward,
     regenerateChapterQuiz,
     deleteCustomBook,
     updateGeneratorConfig,

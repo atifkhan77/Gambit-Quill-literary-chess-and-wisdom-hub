@@ -80,8 +80,15 @@ function initQuestionState(q: QuizQuestion | undefined): QuestionInteractiveStat
 export function ChapterQuizModal({ book, chapter, onClose }: ChapterQuizModalProps) {
   const dialogRef = useAccessibleModal({ onClose });
   const { user } = useAuth();
-  const { allQuotes, player, activePersona, activeTheme, completeChapterQuiz, regenerateChapterQuiz } =
-    useGame();
+  const {
+    allQuotes,
+    player,
+    activePersona,
+    activeTheme,
+    completeChapterQuiz,
+    regenerateChapterQuiz,
+    enqueueReviewItem,
+  } = useGame();
   const questions = chapter.quiz;
 
   const [currentIndex, setCurrentIndex] = useState(0);
@@ -107,6 +114,7 @@ export function ChapterQuizModal({ book, chapter, onClose }: ChapterQuizModalPro
   const [correctCount, setCorrectCount] = useState(0);
   const [currentStreak, setCurrentStreak] = useState(0);
   const [bestStreak, setBestStreak] = useState(0);
+  const [findMoveCorrectCount, setFindMoveCorrectCount] = useState(0);
   const [wagerActive, setWagerActive] = useState(false);
   const [wagerWon, setWagerWon] = useState<boolean | null>(null);
 
@@ -159,6 +167,9 @@ export function ChapterQuizModal({ book, chapter, onClose }: ChapterQuizModalPro
   const recordOutcome = (answeredCorrectly: boolean) => {
     if (answeredCorrectly) {
       setCorrectCount((c) => c + 1);
+      if (activeQuestion && isFindMoveQuestion(activeQuestion)) {
+        setFindMoveCorrectCount((c) => c + 1);
+      }
       setCurrentStreak((prev) => {
         const next = prev + 1;
         setBestStreak((b) => Math.max(b, next));
@@ -166,6 +177,14 @@ export function ChapterQuizModal({ book, chapter, onClose }: ChapterQuizModalPro
       });
     } else {
       setCurrentStreak(0);
+      if (activeQuestion) {
+        void enqueueReviewItem({
+          kind: 'question',
+          bookId: book.id,
+          chapterId: chapter.id,
+          questionId: activeQuestion.id,
+        });
+      }
     }
     if (isFinalQuestion && wagerActive) {
       setWagerWon(answeredCorrectly);
@@ -328,6 +347,7 @@ export function ChapterQuizModal({ book, chapter, onClose }: ChapterQuizModalPro
     const result = completeChapterQuiz(chapter.id, book.id, scorePercent, {
       streakBonusInk,
       wagerDeltaInk,
+      findMoveCorrectDelta: findMoveCorrectCount,
     });
 
     setFinishedResult({
@@ -344,6 +364,7 @@ export function ChapterQuizModal({ book, chapter, onClose }: ChapterQuizModalPro
     setCorrectCount(0);
     setCurrentStreak(0);
     setBestStreak(0);
+    setFindMoveCorrectCount(0);
     setWagerActive(false);
     setWagerWon(null);
     setFinishedResult(null);

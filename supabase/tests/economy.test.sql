@@ -206,6 +206,51 @@ select tests.expect_error(
   'Invalid date ref'
 );
 
+-- 6. Review session & achievement one-time reward checks (0005)
+do $$
+declare
+  v_today text := to_char((now() at time zone 'utc')::date, 'YYYY-MM-DD');
+  v_r1 integer;
+  v_r2 integer;
+  v_a1 integer;
+  v_a2 integer;
+begin
+  v_r1 := public.award_ink('review_session', v_today);
+  v_r2 := public.award_ink('review_session', v_today);
+  assert v_r1 = 75 and v_r2 = 75, 'review_session must credit +10 once per UTC date';
+
+  v_a1 := public.award_ink('achievement:first_folio', 'first_folio');
+  v_a2 := public.award_ink('achievement:first_folio', 'first_folio');
+  assert v_a1 = 85 and v_a2 = 85, 'achievement:first_folio must credit +10 exactly once';
+end $$;
+
+select tests.expect_error(
+  'select public.award_ink(''achievement:first_folio'', ''spoofed_ref'')',
+  'Achievement ref must match achievement id'
+);
+
+-- 7. Chapter Challenge one-time reward per bookId:chapterId (0006)
+do $$
+declare
+  v_c1 integer;
+  v_c2 integer;
+begin
+  v_c1 := public.award_ink('chapter_challenge', 'book-quiet-strategy:quiet-ch-1');
+  v_c2 := public.award_ink('chapter_challenge', 'book-quiet-strategy:quiet-ch-1');
+  assert v_c1 = 95 and v_c2 = 95, 'chapter_challenge must credit +10 once per bookId:chapterId';
+end $$;
+
+-- 8. Play the Author AI win reward (0007)
+do $$
+declare
+  v_a1 integer;
+  v_a2 integer;
+begin
+  v_a1 := public.award_ink('ai_win:author', 'cccccccc-0000-0000-0000-000000000001');
+  v_a2 := public.award_ink('ai_win:author', 'cccccccc-0000-0000-0000-000000000001');
+  assert v_a1 = 110 and v_a2 = 110, 'ai_win:author must credit +15 once per game UUID';
+end $$;
+
 reset role;
 
 -- 5. Reconciliation invariant: every profile balance equals its ledger sum

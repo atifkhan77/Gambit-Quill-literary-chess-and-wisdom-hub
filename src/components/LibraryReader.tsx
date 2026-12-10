@@ -10,14 +10,20 @@ import {
   GraduationCap,
   RefreshCw,
   Sparkles,
+  Swords,
   Trash2,
   Type,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
-import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useGame } from '../context/useGame';
-import type { ReaderFontSize, ReaderPaperTheme } from '../types/game';
+import { getChapterChallenge } from '../data/chapterChallenges';
+import type { AIDifficulty, ReaderFontSize, ReaderPaperTheme } from '../types/game';
 import { isChapterEligibleForInk } from '../utils/bookParser';
-import { parseChapterContentBlocks } from '../utils/contentMarkers';
+import { parseChapterContentBlocks, stripContentMarkers } from '../utils/contentMarkers';
+import { splitSentences } from '../utils/contentGenerator';
+import { setAmbientVolume, startAmbientSound, stopAmbientSound } from '../utils/soundEffects';
 import { AiBrainStatusPill } from './AiBrainStatusPill';
 import { ChapterQuizModal } from './ChapterQuizModal';
 
@@ -27,6 +33,12 @@ const BookImportModal = lazy(() =>
 
 const InlineGameBoard = lazy(() =>
   import('../features/chessBooks/InlineGameBoard').then((m) => ({ default: m.InlineGameBoard }))
+);
+
+const ChapterChallengeCard = lazy(() =>
+  import('../features/challenges/ChapterChallengeCard').then((m) => ({
+    default: m.ChapterChallengeCard,
+  }))
 );
 
 const FONT_SIZE_CLASS: Record<ReaderFontSize, string> = {
@@ -78,6 +90,7 @@ export function LibraryReader() {
     setReaderPreferences,
     regenerateChapterQuiz,
     deleteCustomBook,
+    challengeBookAuthor,
   } = useGame();
 
   // Toggle between Bookshelf overview and active Reader view
@@ -94,6 +107,94 @@ export function LibraryReader() {
   const [importOpen, setImportOpen] = useState(false);
   const [regeneratingQuiz, setRegeneratingQuiz] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [authorStrength, setAuthorStrength] = useState<AIDifficulty>('tactician');
+  const [speechPlaying, setSpeechPlaying] = useState(false);
+  const [speechRate, setSpeechRate] = useState<number>(1);
+  const [activeSpokenText, setActiveSpokenText] = useState<string | null>(null);
+  const [ambientEnabled, setAmbientEnabled] = useState(false);
+  const [ambientVolume, setAmbientVolumeState] = useState(0.5);
+  const speechQueueRef = useRef<string[]>([]);
+  const speechActiveRef = useRef(false);
+
+  const hasSpeechApi =
+    typeof window !== 'undefined' &&
+    'speechSynthesis' in window &&
+    typeof SpeechSynthesisUtterance !== 'undefined';
+
+  useEffect(() => {
+    return () => {
+      speechActiveRef.current = false;
+      if (hasSpeechApi) {
+        try {
+          window.speechSynthesis.cancel();
+        } catch {
+          // Ignore
+        }
+      }
+      stopAmbientSound();
+    };
+  }, [hasSpeechApi]);
+
+  useEffect(() => {
+    if (ambientEnabled) {
+      startAmbientSound(player.readerPreferences.paperTheme, ambientVolume);
+    } else {
+      stopAmbientSound();
+    }
+  }, [ambientEnabled, ambientVolume, player.readerPreferences.paperTheme]);
+
+  const stopReadAloud = () => {
+    speechActiveRef.current = false;
+    speechQueueRef.current = [];
+    setSpeechPlaying(false);
+    setActiveSpokenText(null);
+    if (hasSpeechApi) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // Ignore
+      }
+    }
+  };
+
+  const speakNextSentence = (rateOverride?: number) => {
+    if (!hasSpeechApi || !speechActiveRef.current) return;
+    const next = speechQueueRef.current.shift();
+    if (!next) {
+      speechActiveRef.current = false;
+      setSpeechPlaying(false);
+      setActiveSpokenText(null);
+      return;
+    }
+    setActiveSpokenText(next);
+    const utt = new SpeechSynthesisUtterance(next);
+    utt.rate = rateOverride ?? speechRate;
+    utt.onend = () => {
+      if (speechActiveRef.current) speakNextSentence(rateOverride);
+    };
+    utt.onerror = () => {
+      speechActiveRef.current = false;
+      setSpeechPlaying(false);
+      setActiveSpokenText(null);
+    };
+    window.speechSynthesis.speak(utt);
+  };
+
+  const toggleReadAloud = () => {
+    if (!hasSpeechApi) return;
+    if (speechPlaying) {
+      stopReadAloud();
+      return;
+    }
+    const cleanText = stripContentMarkers(activeChapter.content);
+    const sentences = splitSentences(cleanText);
+    if (sentences.length === 0) return;
+    window.speechSynthesis.cancel();
+    speechQueueRef.current = sentences;
+    speechActiveRef.current = true;
+    setSpeechPlaying(true);
+    speakNextSentence();
+  };
 
   const activeBook = useMemo(
     () => allBooks.find((b) => b.id === selectedBookId) ?? allBooks[0],
@@ -169,6 +270,20 @@ export function LibraryReader() {
       }
 
       if (block.type === 'paragraph') {
+        const highlight =
+          activeSpokenText && block.text.includes(activeSpokenText) ? activeSpokenText : null;
+        if (highlight) {
+          const splitAt = block.text.indexOf(highlight);
+          const before = block.text.slice(0, splitAt);
+          const after = block.text.slice(splitAt + highlight.length);
+          return (
+            <p key={idx} className="mb-5 font-serif">
+              {before}
+              <mark className="rounded bg-amber-300/60 px-0.5 text-stone-900">{highlight}</mark>
+              {after}
+            </p>
+          );
+        }
         return (
           <p key={idx} className="mb-5 font-serif">
             {block.text}
@@ -181,6 +296,7 @@ export function LibraryReader() {
   }, [
     activeChapter.content,
     activeChapter.game,
+    activeSpokenText,
     activeTheme,
     openChessPosition,
     paper.quoteLocked,
@@ -420,6 +536,29 @@ export function LibraryReader() {
 
         {/* AI Pill + Typography & Paper Controls */}
         <div className="flex flex-wrap items-center gap-2.5">
+          {activeBook.source === 'custom' && activeBook.kind !== 'chess' && (
+            <div className="flex items-center gap-1 rounded-xl border border-amber-300 bg-amber-50 p-1">
+              <select
+                aria-label="Author AI strength"
+                value={authorStrength}
+                onChange={(e) => setAuthorStrength(e.target.value as AIDifficulty)}
+                className="rounded-lg bg-white px-2 py-1 text-xs font-semibold text-stone-800 border border-amber-200 cursor-pointer"
+              >
+                <option value="novice">Novice</option>
+                <option value="tactician">Tactician</option>
+                <option value="grandmaster">Grandmaster</option>
+              </select>
+              <button
+                type="button"
+                data-testid="challenge-author-btn"
+                onClick={() => void challengeBookAuthor(activeBook.id, authorStrength)}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-stone-900 px-2.5 py-1 text-xs font-bold text-amber-50 hover:bg-stone-800 cursor-pointer"
+              >
+                <Swords className="h-3.5 w-3.5 text-amber-300" />
+                <span>Challenge the Author</span>
+              </button>
+            </div>
+          )}
           <AiBrainStatusPill compact />
           {/* Font Size */}
           <div className="flex items-center gap-1 rounded-xl bg-stone-100 p-1">
@@ -454,6 +593,71 @@ export function LibraryReader() {
                 {theme}
               </button>
             ))}
+          </div>
+
+          {/* Read-Aloud (Web Speech API) */}
+          {hasSpeechApi && (
+            <div className="flex items-center gap-1 rounded-xl bg-stone-100 p-1">
+              <button
+                type="button"
+                data-testid="read-aloud-btn"
+                onClick={toggleReadAloud}
+                className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition cursor-pointer ${
+                  speechPlaying
+                    ? 'bg-amber-800 text-white'
+                    : 'text-stone-700 hover:bg-white'
+                }`}
+              >
+                {speechPlaying ? 'Pause' : 'Listen'}
+              </button>
+              <select
+                aria-label="Read aloud rate"
+                value={speechRate}
+                onChange={(e) => setSpeechRate(Number(e.target.value))}
+                className="rounded-lg bg-white px-1.5 py-1 text-xs font-semibold text-stone-700 cursor-pointer"
+              >
+                <option value={0.85}>0.85x</option>
+                <option value={1}>1x</option>
+                <option value={1.25}>1.25x</option>
+              </select>
+            </div>
+          )}
+
+          {/* Ambient Soundscape */}
+          <div className="flex items-center gap-1.5 rounded-xl bg-stone-100 px-2 py-1">
+            <button
+              type="button"
+              data-testid="ambient-toggle-btn"
+              onClick={() => setAmbientEnabled((v) => !v)}
+              aria-label={ambientEnabled ? 'Mute ambient sound' : 'Play ambient sound'}
+              title={
+                player.readerPreferences.paperTheme === 'light'
+                  ? 'Switch to Sepia (Rain) or Dark (Fireplace) for ambient sound'
+                  : 'Toggle ambient sound'
+              }
+              className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold transition cursor-pointer ${
+                ambientEnabled ? 'bg-stone-900 text-amber-100' : 'text-stone-700 hover:bg-white'
+              }`}
+            >
+              {ambientEnabled ? <Volume2 className="h-3.5 w-3.5" /> : <VolumeX className="h-3.5 w-3.5" />}
+              <span>Ambient</span>
+            </button>
+            {ambientEnabled && (
+              <input
+                type="range"
+                aria-label="Ambient sound volume"
+                min={0}
+                max={1}
+                step={0.1}
+                value={ambientVolume}
+                onChange={(e) => {
+                  const val = Number(e.target.value);
+                  setAmbientVolumeState(val);
+                  setAmbientVolume(val);
+                }}
+                className="w-16 accent-amber-800 cursor-pointer"
+              />
+            )}
           </div>
         </div>
       </div>
@@ -525,12 +729,12 @@ export function LibraryReader() {
             </span>
             <div className="flex flex-wrap items-center gap-2">
               {isShortExcerpt && (
-                <span className="rounded-full bg-amber-500/15 px-2.5 py-0.5 text-xs font-semibold text-amber-700">
+                <span className="rounded-full bg-amber-500/20 px-2.5 py-0.5 text-xs font-semibold text-amber-950">
                   Short Excerpt (&lt;150 words) — Practice Mode
                 </span>
               )}
               {isChapterRead && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/20 px-2.5 py-0.5 text-xs font-semibold text-amber-700">
+                <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/20 px-2.5 py-0.5 text-xs font-semibold text-amber-950">
                   <Check className="h-3 w-3" /> Read
                 </span>
               )}
@@ -549,6 +753,16 @@ export function LibraryReader() {
         <div className={`mt-7 max-w-none ${FONT_SIZE_CLASS[player.readerPreferences.fontSize]}`}>
           {renderedParagraphs}
         </div>
+
+        {(() => {
+          const challenge = getChapterChallenge(activeBook.id, activeChapter.id);
+          if (!challenge) return null;
+          return (
+            <Suspense fallback={null}>
+              <ChapterChallengeCard challenge={challenge} unlocked={isChapterRead} />
+            </Suspense>
+          );
+        })()}
 
         {/* End-of-Chapter Action Bar */}
         <footer

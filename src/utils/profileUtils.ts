@@ -233,23 +233,27 @@ export function createDefaultProfile(username = 'Player'): PlayerProfile {
   };
 }
 
-export function computeLiteraryTitle(masteredChaptersCount: number, totalWins: number): string {
-  const score = masteredChaptersCount * 2 + totalWins;
-  if (score >= 18) return 'Grand Archivist';
-  if (score >= 10) return 'Master Chronicler';
-  if (score >= 5) return 'Keeper of Gambits';
-  if (score >= 2) return 'Studious Tactician';
-  return 'Apprentice Scribe';
+export function computeLiteraryTitle(
+  masteredChaptersCount: number,
+  achievementsCount: number
+): string {
+  const score = masteredChaptersCount + achievementsCount;
+  if (score >= 12) return 'Laureate';
+  if (score >= 7) return 'Chronicler';
+  if (score >= 3) return 'Essayist';
+  return 'Scribe';
 }
 
 export function toPublicPlayerBadge(player: PlayerState): PublicPlayerBadge {
-  const totalWins = player.chessStats.wins + player.profile.multiplayerStats.wins;
+  const achievementsCount = player.unlockedAchievementIds?.length ?? 0;
+  const title = computeLiteraryTitle(player.masteredChapters.length, achievementsCount);
   return {
     playerId: player.profile.playerId,
     username: player.profile.username,
     avatarId: player.profile.avatarId,
     rating: player.profile.multiplayerStats.rating,
-    literaryTitle: computeLiteraryTitle(player.masteredChapters.length, totalWins),
+    literaryTitle: title,
+    title,
   };
 }
 

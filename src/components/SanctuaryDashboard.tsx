@@ -19,6 +19,9 @@ import type { Book } from '../types/game';
 const DailyFolioCard = lazy(() =>
   import('../features/folio/DailyFolioCard').then((m) => ({ default: m.DailyFolioCard }))
 );
+const ReviewSessionModal = lazy(() =>
+  import('../features/review/ReviewSessionModal').then((m) => ({ default: m.ReviewSessionModal }))
+);
 
 const TODAY_SEED = (() => {
   const now = new Date();
@@ -49,6 +52,8 @@ export function SanctuaryDashboard() {
     allBooks,
     allQuotes,
     activeTheme,
+    dueReviewItems,
+    reviewItems,
     setActiveTab,
     openBookChapter,
     toggleFavoriteQuote,
@@ -59,6 +64,7 @@ export function SanctuaryDashboard() {
 
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
+  const [reviewOpen, setReviewOpen] = useState(false);
 
   const totalChapters = useMemo(
     () => allBooks.reduce((acc, b) => acc + b.chapters.length, 0),
@@ -146,6 +152,44 @@ export function SanctuaryDashboard() {
       <Suspense fallback={null}>
         <DailyFolioCard />
       </Suspense>
+
+      {/* Spaced-Repetition Review Queue */}
+      <section
+        data-testid="review-queue-card"
+        className="flex flex-wrap items-center justify-between gap-4 rounded-3xl border border-amber-900/15 bg-white px-6 py-4 shadow-sm"
+      >
+        <div className="flex items-center gap-3">
+          <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-amber-100 text-amber-800">
+            <RotateCcw className="h-5 w-5" />
+          </div>
+          <div>
+            <h2 className="font-display text-base font-bold text-stone-900">
+              Review &middot; {dueReviewItems.length} due
+            </h2>
+            <p className="text-xs text-stone-600">
+              {dueReviewItems.length > 0
+                ? 'Master missed quiz questions and puzzles to earn +10 Ink (5+ items/day).'
+                : `All caught up! ${reviewItems.filter((r) => r.retired).length} retired items mastered.`}
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          data-testid="start-review-btn"
+          disabled={dueReviewItems.length === 0}
+          onClick={() => setReviewOpen(true)}
+          className="inline-flex items-center gap-2 rounded-xl bg-stone-900 px-4 py-2 text-xs font-bold text-amber-50 transition hover:bg-stone-800 disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
+        >
+          <span>{dueReviewItems.length > 0 ? 'Start Review' : 'No Items Due'}</span>
+          <ArrowRight className="h-3.5 w-3.5" />
+        </button>
+      </section>
+
+      {reviewOpen && (
+        <Suspense fallback={null}>
+          <ReviewSessionModal dueItems={dueReviewItems} onClose={() => setReviewOpen(false)} />
+        </Suspense>
+      )}
 
       {/* Quote of the Day */}
       <section className="rounded-3xl border border-amber-900/15 bg-[#fffcf5] p-6 shadow-sm sm:p-8">

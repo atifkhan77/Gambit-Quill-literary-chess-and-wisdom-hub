@@ -1,14 +1,58 @@
-import { Check, Copy, Heart, Lock, Quote as QuoteIcon, Sparkles } from 'lucide-react';
+import { Check, Copy, Heart, Lock, Quote as QuoteIcon, Share2, Sparkles } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useGame } from '../context/useGame';
 
 type FilterTab = 'all' | 'unlocked' | 'favorites';
 
 export function QuoteVault() {
-  const { player, allQuotes, toggleFavoriteQuote, pushToast } = useGame();
+  const { player, allQuotes, activeTheme, toggleFavoriteQuote, pushToast } = useGame();
   const [filterTab, setFilterTab] = useState<FilterTab>('all');
   const [selectedTag, setSelectedTag] = useState<string>('All');
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [sharingId, setSharingId] = useState<string | null>(null);
+
+  const handleShareCard = async (quote: (typeof allQuotes)[number]) => {
+    if (sharingId) return;
+    setSharingId(quote.id);
+    try {
+      const { renderQuoteCardPng } = await import('../features/quoteCards/renderQuoteCard');
+      const blob = await renderQuoteCardPng({
+        quote,
+        boardTheme: activeTheme,
+        paperTheme: player.readerPreferences.paperTheme,
+      });
+      const filename = `gambit-quill-quote-${quote.id}.png`;
+      const file = new File([blob], filename, { type: 'image/png' });
+
+      if (
+        typeof navigator !== 'undefined' &&
+        typeof navigator.share === 'function' &&
+        typeof navigator.canShare === 'function' &&
+        navigator.canShare({ files: [file] })
+      ) {
+        await navigator.share({
+          files: [file],
+          title: `Quote by ${quote.author}`,
+          text: `"${quote.text}" — ${quote.author}`,
+        });
+        pushToast('Quote card shared!', 'unlock');
+      } else {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+        pushToast('Quote card PNG downloaded!', 'unlock');
+      }
+    } catch {
+      pushToast('Could not generate quote card.', 'info');
+    } finally {
+      setSharingId(null);
+    }
+  };
 
   const tags = useMemo(() => {
     const unique = Array.from(new Set(allQuotes.map((q) => q.tag)));
@@ -186,6 +230,17 @@ export function QuoteVault() {
                         ) : (
                           <Copy className="h-4 w-4" />
                         )}
+                      </button>
+                      <button
+                        type="button"
+                        data-testid={`share-card-${quote.id}`}
+                        disabled={sharingId === quote.id}
+                        onClick={() => void handleShareCard(quote)}
+                        aria-label="Share card"
+                        title="Share card"
+                        className="rounded-lg p-1.5 text-stone-400 transition hover:bg-amber-50 hover:text-amber-800 disabled:opacity-40 cursor-pointer"
+                      >
+                        <Share2 className="h-4 w-4" />
                       </button>
                     </div>
                   </div>

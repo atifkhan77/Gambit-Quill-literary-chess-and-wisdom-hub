@@ -85,6 +85,7 @@ export function ChessArena() {
     allQuotes,
     activeTheme,
     activePersona,
+    authorPersonas,
     pendingJoinRoomCode,
     clearPendingJoinRoomCode,
     pendingPositionFen,
@@ -132,6 +133,8 @@ export function ChessArena() {
   const [resignedBy, setResignedBy] = useState<Color | null>(null);
   const [gameOverModal, setGameOverModal] = useState<GameOverSummary | null>(null);
   const [reviewOpen, setReviewOpen] = useState<boolean>(false);
+  const usedUndoRef = useRef<boolean>(false);
+  const usedHintRef = useRef<boolean>(false);
 
   const [commentaryMuted, setCommentaryMuted] = useState<boolean>(false);
   const [speechText, setSpeechText] = useState<string>(() =>
@@ -260,7 +263,8 @@ export function ChessArena() {
         outcome,
         mode === 'ai' ? 'ai' : 'pass-and-play',
         personaForVoice.id,
-        matchRefIdRef.current
+        matchRefIdRef.current,
+        { usedUndo: usedUndoRef.current, usedHint: usedHintRef.current }
       );
       const quotePool = allQuotes.length > 0 ? allQuotes : QUOTES;
       const pickedQuote = quotePool[Math.floor(Math.random() * quotePool.length)];
@@ -415,6 +419,8 @@ export function ChessArena() {
       }
       gameRef.current = new Chess();
       resultRecordedRef.current = false;
+      usedUndoRef.current = false;
+      usedHintRef.current = false;
       matchRefIdRef.current = generateUuid();
       setFen(gameRef.current.fen());
       setMoveHistory([]);
@@ -567,6 +573,7 @@ export function ChessArena() {
 
     const paid = await spendInk(15, 'Tactical Hint', 'consumable:hint');
     if (!paid) return;
+    usedHintRef.current = true;
 
     setHintMove({
       from: best.from as Square,
@@ -592,6 +599,7 @@ export function ChessArena() {
     if (!canUndo) return;
     const paid = await spendInk(10, 'Undo Last Move', 'consumable:undo');
     if (!paid) return;
+    usedUndoRef.current = true;
 
     const g = gameRef.current;
     if (mode === 'ai') {
@@ -1175,8 +1183,10 @@ export function ChessArena() {
                         Choose Literary Opponent
                       </span>
                       <div className="grid grid-cols-1 gap-2">
-                        {LITERARY_PERSONAS.map((persona) => {
-                          const unlocked = player.unlockedPersonaIds.includes(persona.id);
+                        {[...LITERARY_PERSONAS, ...authorPersonas].map((persona) => {
+                          const unlocked =
+                            persona.id.startsWith('author:') ||
+                            player.unlockedPersonaIds.includes(persona.id);
                           const isActive = activePersona.id === persona.id;
                           const canAfford = player.ink >= persona.unlockCost;
 

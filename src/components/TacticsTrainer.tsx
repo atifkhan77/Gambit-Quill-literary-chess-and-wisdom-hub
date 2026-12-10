@@ -26,7 +26,7 @@ const FILES = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'] as const;
 const RANKS = ['8', '7', '6', '5', '4', '3', '2', '1'] as const;
 
 export function TacticsTrainer() {
-  const { player, activeTheme, recordPuzzleSolved } = useGame();
+  const { player, activeTheme, recordPuzzleSolved, enqueueReviewItem } = useGame();
 
   const [puzzleIdx, setPuzzleIdx] = useState(0);
   const activePuzzle = TACTICS_PUZZLES[puzzleIdx];
@@ -100,6 +100,7 @@ export function TacticsTrainer() {
     } else {
       setStatus('wrong');
       setSelectedSq(null);
+      void enqueueReviewItem({ kind: 'puzzle', puzzleId: activePuzzle.id });
       return true;
     }
   };

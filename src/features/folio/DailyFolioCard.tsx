@@ -301,7 +301,8 @@ export function DailyFolioCard() {
 
     if (isFolioAttempted(updated) && !updated.claimed) {
       updated.claimed = true;
-      void claimDailyFolioReward(todayISO);
+      const nextRecords = [...records.filter((r) => r.dateISO !== todayISO), updated];
+      void claimDailyFolioReward(todayISO, computeFolioStreaks(nextRecords, todayISO).streak);
     }
 
     setRecords((prev) => {

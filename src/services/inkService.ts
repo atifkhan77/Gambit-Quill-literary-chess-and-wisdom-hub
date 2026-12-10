@@ -8,6 +8,9 @@ export type RewardEvent =
   | 'quiz_wager_lost'
   | 'puzzle_solved'
   | 'daily_folio'
+  | 'review_session'
+  | 'chapter_challenge'
+  | `achievement:${string}`
   | `ai_win:${string}`;
 
 export type MatchReportStatus =

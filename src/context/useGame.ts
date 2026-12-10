@@ -3,6 +3,7 @@ import type {
   AIDifficulty,
   BoardTheme,
   Book,
+  ChapterGame,
   GeneratorConfig,
   LiteraryPersona,
   NavTab,
@@ -15,6 +16,7 @@ import type {
   SyncStatus,
   ToastNotification,
 } from '../types/game';
+import type { ReviewItem } from '../features/review/reviewScheduler';
 import type { PublicPlayerBadge } from '../types/multiplayer';
 import type { SettleMultiplayerParams } from '../utils/profileUtils';
 
@@ -37,6 +39,8 @@ export interface GameContextValue {
   openBookChapter: (bookId: string, chapterId?: string) => void;
   activeTheme: BoardTheme;
   activePersona: LiteraryPersona;
+  authorPersonas: LiteraryPersona[];
+  challengeBookAuthor: (bookId: string, strength: AIDifficulty) => Promise<void>;
   profileModalOpen: boolean;
   setProfileModalOpen: (open: boolean) => void;
   hasLegacyGuestData: boolean;
@@ -54,6 +58,7 @@ export interface GameContextValue {
     bonusOptions?: {
       streakBonusInk?: number;
       wagerDeltaInk?: number;
+      findMoveCorrectDelta?: number;
     }
   ) => {
     passed: boolean;
@@ -76,7 +81,8 @@ export interface GameContextValue {
     outcome: 'win' | 'loss' | 'draw',
     mode: 'ai' | 'pass-and-play',
     personaOrDiff?: string | AIDifficulty,
-    gameRefId?: string
+    gameRefId?: string,
+    options?: { usedUndo?: boolean; usedHint?: boolean }
   ) => { inkEarned: number; unlockedQuoteIds: string[] };
   settleMultiplayerMatch: (
     params: SettleMultiplayerParams
@@ -86,7 +92,15 @@ export interface GameContextValue {
     rewardInk: number,
     ratingGain?: number
   ) => { newlySolved: boolean; inkEarned: number };
-  claimDailyFolioReward: (dateISO: string) => Promise<boolean>;
+  claimDailyFolioReward: (dateISO: string, streak?: number) => Promise<boolean>;
+  reviewItems: ReviewItem[];
+  dueReviewItems: ReviewItem[];
+  enqueueReviewItem: (
+    input: { kind: 'question'; bookId: string; chapterId: string; questionId: string } | { kind: 'puzzle'; puzzleId: string },
+    dueImmediately?: boolean
+  ) => Promise<void>;
+  recordReviewOutcome: (itemId: string, correct: boolean) => Promise<void>;
+  claimReviewSessionReward: (reviewedCount: number) => boolean;
   setReaderPreferences: (
     prefs: Partial<{ fontSize: ReaderFontSize; paperTheme: ReaderPaperTheme }>
   ) => void;
@@ -94,7 +108,13 @@ export interface GameContextValue {
     patch: Partial<Pick<PlayerProfile, 'username' | 'bio' | 'avatarId'>>
   ) => void;
   restoreProfileBackup: (rawJson: string) => boolean;
-  importCustomBook: (book: Book, quotes: Quote[]) => Promise<boolean>;
+  importCustomBook: (book: Book, quotes: Quote[], format?: string) => Promise<boolean>;
+  saveChronicleChapter: (params: {
+    title: string;
+    content: string;
+    game: ChapterGame;
+  }) => Promise<{ bookId: string; chapterId: string } | null>;
+  claimChapterChallengeReward: (bookId: string, chapterId: string) => boolean;
   regenerateChapterQuiz: (bookId: string, chapterId: string) => Promise<QuizQuestion[] | null>;
   deleteCustomBook: (bookId: string) => void;
   updateGeneratorConfig: (config: GeneratorConfig) => void;

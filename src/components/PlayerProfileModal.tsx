@@ -18,6 +18,7 @@ import { useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useAuth } from '../context/useAuth';
 import { useGame } from '../context/useGame';
+import { ACHIEVEMENTS } from '../data/achievementsData';
 import { useAccessibleModal } from '../hooks/useAccessibleModal';
 import type { AvatarId } from '../types/game';
 import { AVATAR_OPTIONS, exportProfileBackupJson } from '../utils/profileUtils';
@@ -347,6 +348,57 @@ export function PlayerProfileModal({ onClose }: PlayerProfileModalProps) {
                 </button>
               </div>
             </form>
+
+            {/* Literary & Chess Achievements */}
+            <div className="pt-2">
+              <div className="mb-2.5 flex items-center justify-between">
+                <h3 className="font-display text-sm font-bold text-stone-900 flex items-center gap-1.5">
+                  <Award className="h-4 w-4 text-amber-700" />
+                  <span>
+                    Achievements ({(player.unlockedAchievementIds ?? []).length}/{ACHIEVEMENTS.length})
+                  </span>
+                </h3>
+                <span className="text-[11px] font-semibold text-amber-800">
+                  Rank: {publicBadge.literaryTitle}
+                </span>
+              </div>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {ACHIEVEMENTS.map((ach) => {
+                  const unlocked = (player.unlockedAchievementIds ?? []).includes(ach.id);
+                  return (
+                    <div
+                      key={ach.id}
+                      className={`flex items-start gap-2.5 rounded-xl border p-2.5 text-xs ${
+                        unlocked
+                          ? 'border-amber-300 bg-amber-50/70 text-stone-900'
+                          : 'border-stone-200 bg-stone-50/70 text-stone-500'
+                      }`}
+                    >
+                      <span className="text-lg leading-none" aria-hidden="true">
+                        {ach.icon}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="font-bold truncate">{ach.title}</span>
+                          <span
+                            className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${
+                              unlocked
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : 'bg-stone-200 text-stone-600'
+                            }`}
+                          >
+                            +{ach.inkReward} Ink
+                          </span>
+                        </div>
+                        <p className="mt-0.5 text-[11px] leading-snug opacity-85">
+                          {ach.description}
+                        </p>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
           </div>
         )}
 
