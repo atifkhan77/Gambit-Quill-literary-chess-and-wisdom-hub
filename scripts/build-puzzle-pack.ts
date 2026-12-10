@@ -1,7 +1,10 @@
-import { readFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { closeSync, createReadStream, mkdirSync, openSync, readSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
+import { createInterface } from 'node:readline';
+import * as zlib from 'node:zlib';
 import { Chess, type Square } from 'chess.js';
 import type { TacticsPuzzle } from '../src/types/game';
+import { TACTICS_PUZZLES } from '../src/data/puzzlesData';
 
 export interface LichessPuzzleCsvRow {
   puzzleId: string;
@@ -38,6 +41,29 @@ export function parseLichessPuzzleCsvLine(line: string): LichessPuzzleCsvRow | n
  * Converts a Lichess CSV row into TacticsPuzzle by applying the opponent's opening move
  * (`moves[0]`) to the starting FEN and preserving `moves.slice(1)` as `solutionUci`.
  */
+/**
+ * Lichess lists themes alphabetically, so themes[0] is usually a generic tag
+ * ("advantage", "crushing", "endgame"). Pick the most descriptive tactical motif instead.
+ */
+const MOTIF_PRIORITY = [
+  'smotheredMate', 'backRankMate', 'anastasiaMate', 'arabianMate', 'bodenMate', 'doubleBishopMate',
+  'hookMate', 'mateIn1', 'mateIn2', 'mateIn3', 'mateIn4', 'mateIn5',
+  'fork', 'pin', 'skewer', 'discoveredAttack', 'doubleCheck', 'xRayAttack',
+  'deflection', 'attraction', 'interference', 'clearance', 'capturingDefender', 'intermezzo',
+  'sacrifice', 'quietMove', 'zugzwang', 'trappedPiece', 'hangingPiece',
+  'promotion', 'underPromotion', 'advancedPawn', 'enPassant', 'castling',
+  'kingsideAttack', 'queensideAttack', 'exposedKing', 'defensiveMove',
+  'rookEndgame', 'queenEndgame', 'bishopEndgame', 'knightEndgame', 'pawnEndgame', 'queenRookEndgame',
+  'endgame', 'middlegame', 'opening',
+];
+
+export function pickPrimaryTheme(themes: string[]): string {
+  for (const motif of MOTIF_PRIORITY) {
+    if (themes.includes(motif)) return motif;
+  }
+  return themes[0] ?? 'tactic';
+}
+
 export function convertLichessRowToPuzzle(row: LichessPuzzleCsvRow): TacticsPuzzle | null {
   if (row.rating < 800 || row.rating > 2000 || row.popularity < 80) {
     return null;
@@ -67,7 +93,7 @@ export function convertLichessRowToPuzzle(row: LichessPuzzleCsvRow): TacticsPuzz
       if (!m) return null;
     }
 
-    const primaryTheme = row.themes[0] ?? 'Tactic';
+    const primaryTheme = pickPrimaryTheme(row.themes);
     const label = primaryTheme
       .replace(/([a-z])([A-Z])/g, '$1 $2')
       .replace(/^./, (c) => c.toUpperCase());
@@ -88,46 +114,117 @@ export function convertLichessRowToPuzzle(row: LichessPuzzleCsvRow): TacticsPuzz
   }
 }
 
-export function buildBalancedPuzzlePack(csvText: string, targetCount = 730): TacticsPuzzle[] {
+/**
+ * Incremental, memory-bounded pack builder. Feed it CSV lines one at a time;
+ * `add` returns true once enough puzzles are collected and reading can stop.
+ */
+export function createPuzzlePackBuilder(targetCount = 730) {
+  const perThemeCap = Math.ceil(targetCount / 6);
   const buckets = new Map<string, TacticsPuzzle[]>();
-  const lines = csvText.split(/\r?\n/);
+  let total = 0;
 
-  for (const line of lines) {
-    const row = parseLichessPuzzleCsvLine(line);
-    if (!row) continue;
-    const puzzle = convertLichessRowToPuzzle(row);
-    if (!puzzle) continue;
+  return {
+    add(line: string): boolean {
+      const row = parseLichessPuzzleCsvLine(line);
+      if (!row) return false;
+      const puzzle = convertLichessRowToPuzzle(row);
+      if (!puzzle) return false;
 
-    const key = puzzle.theme;
-    const list = buckets.get(key) ?? [];
-    if (list.length < Math.ceil(targetCount / 6)) {
-      list.push(puzzle);
-      buckets.set(key, list);
-    }
-    if (buckets.size >= 12) {
-      const total = Array.from(buckets.values()).reduce((s, arr) => s + arr.length, 0);
-      if (total >= targetCount * 1.5) break;
-    }
+      const list = buckets.get(puzzle.theme) ?? [];
+      if (list.length < perThemeCap) {
+        list.push(puzzle);
+        buckets.set(puzzle.theme, list);
+        total++;
+      }
+      return buckets.size >= 12 && total >= targetCount * 1.5;
+    },
+
+    /** Round-robin across themes so the pack stays balanced. */
+    finish(): TacticsPuzzle[] {
+      const selected: TacticsPuzzle[] = [];
+      const lists = Array.from(buckets.values());
+      for (let idx = 0; selected.length < targetCount; idx++) {
+        let added = false;
+        for (const list of lists) {
+          if (idx < list.length) {
+            selected.push(list[idx]);
+            added = true;
+            if (selected.length >= targetCount) break;
+          }
+        }
+        if (!added) break;
+      }
+      return selected;
+    },
+  };
+}
+
+/** Synchronous helper kept for tests and small inputs. */
+export function buildBalancedPuzzlePack(csvText: string, targetCount = 730): TacticsPuzzle[] {
+  const builder = createPuzzlePackBuilder(targetCount);
+  for (const line of csvText.split(/\r?\n/)) {
+    if (builder.add(line)) break;
   }
+  return builder.finish();
+}
 
-  const selected: TacticsPuzzle[] = [];
-  const keys = Array.from(buckets.keys());
-  let idx = 0;
-  while (selected.length < targetCount && keys.length > 0) {
-    let added = false;
-    for (const k of keys) {
-      const list = buckets.get(k);
-      if (list && idx < list.length) {
-        selected.push(list[idx]);
-        added = true;
-        if (selected.length >= targetCount) break;
+/**
+ * Built-in puzzles always stay in the pack: chapter challenges, review items
+ * and older saves reference their `pz-*` ids.
+ */
+export function withBuiltInPuzzles(pack: TacticsPuzzle[]): TacticsPuzzle[] {
+  const ids = new Set(TACTICS_PUZZLES.map((p) => p.id));
+  return [...TACTICS_PUZZLES, ...pack.filter((p) => !ids.has(p.id))];
+}
+
+function findZstdDataOffset(inputPath: string): number {
+  const fd = openSync(inputPath, 'r');
+  try {
+    const hdr = Buffer.alloc(8);
+    let offset = 0;
+    while (readSync(fd, hdr, 0, 8, offset) === 8) {
+      const magic = hdr.readUInt32LE(0);
+      if (magic >= 0x184d2a50 && magic <= 0x184d2a5f) {
+        offset += 8 + hdr.readUInt32LE(4);
+      } else {
+        break;
       }
     }
-    if (!added) break;
-    idx++;
+    return offset;
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/** Streams a .csv or .csv.zst file line by line without loading it into memory. */
+export async function buildPuzzlePackFromFile(inputPath: string, targetCount = 730): Promise<TacticsPuzzle[]> {
+  const start = inputPath.endsWith('.zst') ? findZstdDataOffset(inputPath) : 0;
+  const fileStream = createReadStream(inputPath, { start });
+  let source: NodeJS.ReadableStream = fileStream;
+
+  if (inputPath.endsWith('.zst')) {
+    const createZstd = (zlib as unknown as { createZstdDecompress?: () => NodeJS.ReadWriteStream })
+      .createZstdDecompress;
+    if (typeof createZstd !== 'function') {
+      throw new Error(
+        `This Node.js version (${process.version}) cannot read .zst files. ` +
+          'Use Node 22.15+ / 23.8+, or decompress the file first and pass the .csv.'
+      );
+    }
+    source = fileStream.pipe(createZstd());
   }
 
-  return selected;
+  const builder = createPuzzlePackBuilder(targetCount);
+  const rl = createInterface({ input: source, crlfDelay: Infinity });
+  let lines = 0;
+  for await (const line of rl) {
+    lines++;
+    if (builder.add(line)) break;
+  }
+  rl.close();
+  fileStream.destroy();
+  console.log(`Scanned ${lines.toLocaleString()} CSV lines.`);
+  return builder.finish();
 }
 
 const isCli =
@@ -136,11 +233,26 @@ const isCli =
   process.argv[1].replace(/\\/g, '/').endsWith('build-puzzle-pack.ts');
 
 if (isCli) {
-  const inputPath = resolve(process.cwd(), process.argv[2] ?? 'lichess_db_puzzle.csv');
+  const inputPath = resolve(process.cwd(), process.argv[2] ?? 'lichess_db_puzzle.csv.zst');
+  const targetCount = Number(process.argv[3] ?? 730);
   const outPath = resolve(process.cwd(), 'public/puzzles/pack-v1.json');
-  const csv = readFileSync(inputPath, 'utf-8');
-  const pack = buildBalancedPuzzlePack(csv, 730);
-  mkdirSync(dirname(outPath), { recursive: true });
-  writeFileSync(outPath, JSON.stringify(pack, null, 2) + '\n', 'utf-8');
-  console.log(`Wrote ${pack.length} puzzles to ${outPath}`);
+
+  buildPuzzlePackFromFile(inputPath, targetCount)
+    .then((lichessPuzzles) => {
+      if (lichessPuzzles.length < 60) {
+        throw new Error(`Only ${lichessPuzzles.length} usable puzzles found; expected at least 60.`);
+      }
+      const pack = withBuiltInPuzzles(lichessPuzzles);
+      mkdirSync(dirname(outPath), { recursive: true });
+      writeFileSync(outPath, JSON.stringify(pack) + '\n', 'utf-8');
+      const themes = new Set(lichessPuzzles.map((p) => p.theme));
+      console.log(
+        `Wrote ${pack.length} puzzles (${lichessPuzzles.length} Lichess + ${TACTICS_PUZZLES.length} built-in, ` +
+          `${themes.size} themes) to ${outPath}`
+      );
+    })
+    .catch((err: unknown) => {
+      console.error(err instanceof Error ? err.message : err);
+      process.exit(1);
+    });
 }

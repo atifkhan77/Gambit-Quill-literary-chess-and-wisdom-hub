@@ -1,7 +1,7 @@
 import { CheckCircle2, Lock, Sparkles, Swords } from 'lucide-react';
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { useGame } from '../../context/useGame';
-import type { ChapterChallengeSpec } from '../../data/chapterChallenges';
+import { pickChallengePuzzle, type ChapterChallengeSpec } from '../../data/chapterChallenges';
 import { TACTICS_PUZZLES } from '../../data/puzzlesData';
 import type { TacticsPuzzle } from '../../types/game';
 import { loadPuzzlePack } from '../folio/puzzlePack';
@@ -31,8 +31,8 @@ export function ChapterChallengeCard({ challenge, unlocked }: ChapterChallengeCa
   }, []);
 
   const puzzle = useMemo(
-    () => puzzles.find((p) => p.id === challenge.puzzleId) ?? puzzles[0],
-    [challenge.puzzleId, puzzles]
+    () => pickChallengePuzzle(challenge, puzzles) ?? puzzles[0],
+    [challenge, puzzles]
   );
 
   const alreadyClaimed = useMemo(() => {

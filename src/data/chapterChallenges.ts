@@ -99,3 +99,43 @@ export function getChapterChallenge(
 ): ChapterChallengeSpec | undefined {
   return CHAPTER_CHALLENGES.find((c) => c.bookId === bookId && c.chapterId === chapterId);
 }
+
+/** Small deterministic string hash (FNV-1a), so a chapter always gets the same puzzle. */
+function hashString(value: string): number {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < value.length; i++) {
+    h ^= value.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return h >>> 0;
+}
+
+/**
+ * Picks the puzzle for a chapter challenge.
+ * Prefers a Lichess pack puzzle that shares the most theme tags with the challenge,
+ * chosen deterministically per chapter. Falls back to the curated built-in puzzle,
+ * then to the first puzzle, so the card always has something to show.
+ */
+export function pickChallengePuzzle<T extends { id: string; themes?: string[] }>(
+  challenge: ChapterChallengeSpec,
+  puzzles: T[]
+): T | undefined {
+  let bestScore = 0;
+  let candidates: T[] = [];
+  for (const p of puzzles) {
+    if (!p.id.startsWith('lichess:') || !p.themes) continue;
+    const score = challenge.themeTags.filter((tag) => p.themes!.includes(tag)).length;
+    if (score > bestScore) {
+      bestScore = score;
+      candidates = [p];
+    } else if (score > 0 && score === bestScore) {
+      candidates.push(p);
+    }
+  }
+
+  if (candidates.length > 0) {
+    candidates.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    return candidates[hashString(`${challenge.bookId}:${challenge.chapterId}`) % candidates.length];
+  }
+  return puzzles.find((p) => p.id === challenge.puzzleId) ?? puzzles[0];
+}
