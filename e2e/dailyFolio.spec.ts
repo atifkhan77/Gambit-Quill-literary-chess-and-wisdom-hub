@@ -49,14 +49,15 @@ test.describe('Phase 1: Daily Folio (Offline, Rewards & Share)', () => {
     // 2. Puzzle task -> open modal and play a legal move (attempted counts for streak/reward)
     await page.getByTestId('folio-puzzle-btn').click();
     await expect(page.getByRole('dialog')).toBeVisible();
-    // Play a legal pawn/piece move via SAN input (or fallback click if pawn isn't free; a2a3/e4/etc. — check a3/h3/etc. or click any legal move)
     const sanInput = page.getByTestId('san-move-input');
-    const candidates = ['h5f7', 'd1d8', 'c3d5', 'd5c7', 'g6g8', 'a1a8', 'e4', 'd4', 'a3', 'h3'];
-    for (const move of candidates) {
-      await sanInput.fill(move);
-      await page.getByTestId('san-move-submit').click();
-      if (await sanInput.isDisabled()) break;
-    }
+    await sanInput.fill('zz');
+    await page.getByTestId('san-move-submit').click();
+    const alertText = await page.getByRole('dialog').locator('[role="alert"]').innerText();
+    const match = alertText.match(/Examples:\s*([^,\s]+)/);
+    const legalSan = match?.[1] ?? 'e4';
+    await sanInput.fill(legalSan);
+    await page.getByTestId('san-move-submit').click();
+    await expect(sanInput).toBeDisabled();
     await page.getByRole('button', { name: 'Done' }).click();
     await expect(page.getByText('Daily Trio (2/3)')).toBeVisible();
 
