@@ -15,6 +15,20 @@ export default defineConfig({
   worker: {
     format: 'es',
   },
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes('@mlc-ai/web-llm')) return 'webllm-vendor';
+          if (id.includes('pdfjs-dist')) return 'pdfjs-vendor';
+          if (id.includes('mammoth')) return 'mammoth-vendor';
+          if (id.includes('jszip')) return 'jszip-vendor';
+          if (id.includes('peerjs')) return 'peerjs-vendor';
+          if (id.includes('@supabase/')) return 'supabase-vendor';
+        },
+      },
+    },
+  },
   plugins: [
     react(),
     tailwindcss(),
@@ -23,7 +37,31 @@ export default defineConfig({
       includeAssets: ['favicon.svg', 'robots.txt'],
       workbox: {
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2,mjs}'],
-        maximumFileSizeToCacheInBytes: 8 * 1024 * 1024, // Accommodates pdf.worker and WebLLM bundles
+        globIgnores: [
+          '**/webllm-vendor-*.js',
+          '**/webLlm.worker-*.js',
+          '**/pdf.worker*.mjs',
+          '**/pdfjs-vendor-*.js',
+          '**/mammoth-vendor-*.js',
+          '**/jszip-vendor-*.js',
+        ],
+        maximumFileSizeToCacheInBytes: 3 * 1024 * 1024, // Keep initial precache lean (<3 MB per asset)
+        runtimeCaching: [
+          {
+            urlPattern: ({ url }) =>
+              /\/assets\/(webllm-vendor|webLlm\.worker|pdfjs-vendor|pdf\.worker(?:\.min)?|mammoth-vendor|jszip-vendor)-/.test(
+                url.pathname
+              ),
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'gq-heavy-engines-v1',
+              expiration: {
+                maxEntries: 16,
+                maxAgeSeconds: 60 * 60 * 24 * 30,
+              },
+            },
+          },
+        ],
       },
       manifest: {
         name: 'Gambit & Quill',

@@ -20,6 +20,7 @@ export interface AuthContextValue {
   signUp: (params: SignUpParams) => Promise<AuthUser>;
   signIn: (params: SignInParams) => Promise<AuthUser>;
   signInWithGoogle: () => Promise<void>;
+  signInWithMagicLink: (email: string) => Promise<void>;
   continueAsGuest: () => void;
   signOut: () => Promise<void>;
   syncAuthIdentity: (patch: Partial<Pick<AuthUser, 'username' | 'avatarId'>>) => void;

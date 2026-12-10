@@ -22,7 +22,7 @@ import {
   WifiOff,
   X,
 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useGame } from '../context/useGame';
 import { useMultiplayerGame } from '../hooks/useMultiplayerGame';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
@@ -32,9 +32,16 @@ import {
   type HostColorPreference,
   type TimeControlPreset,
 } from '../types/multiplayer';
+import {
+  focusBoardSquare,
+  formatLiveMoveAnnouncement,
+  formatSquareAriaLabel,
+  getNextSquareFromKey,
+} from '../utils/chessA11y';
 import { AvatarIcon } from './AvatarIcon';
 import { ChessPiece } from './ChessPieces';
 import { GameReviewModal } from './GameReviewModal';
+import { SanMoveInput } from './SanMoveInput';
 
 const FILES = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'] as const;
 const RANKS = ['8', '7', '6', '5', '4', '3', '2', '1'] as const;
@@ -104,6 +111,8 @@ export function MultiplayerArena({
   const [copiedInvite, setCopiedInvite] = useState(false);
 
   const [selectedSq, setSelectedSq] = useState<Square | null>(null);
+  const [focusedSq, setFocusedSq] = useState<Square>('e2');
+  const boardContainerRef = useRef<HTMLDivElement | null>(null);
   const [draggedFrom, setDraggedFrom] = useState<Square | null>(null);
   const [pendingPromotion, setPendingPromotion] = useState<{ from: Square; to: Square } | null>(
     null
@@ -148,15 +157,15 @@ export function MultiplayerArena({
     return null;
   }, [chessSnapshot]);
 
-  const attemptMove = (from: Square, to: Square, promotion?: PieceSymbol) => {
-    if (gameState.status !== 'playing' || chessSnapshot.turn !== gameState.localColor) return;
+  const attemptMove = (from: Square, to: Square, promotion?: PieceSymbol): boolean => {
+    if (gameState.status !== 'playing' || chessSnapshot.turn !== gameState.localColor) return false;
     const g = new Chess(gameState.fen);
     const matching = g.moves({ square: from, verbose: true }).filter((m) => m.to === to);
-    if (matching.length === 0) return;
+    if (matching.length === 0) return false;
 
     if (matching.some((m) => Boolean(m.promotion)) && !promotion) {
       setPendingPromotion({ from, to });
-      return;
+      return true;
     }
 
     const ok = makeLocalMove(from, to, promotion);
@@ -165,6 +174,7 @@ export function MultiplayerArena({
       setPendingPromotion(null);
       setDismissedEndModal(false);
     }
+    return ok;
   };
 
   const handleSquareClick = (sq: Square) => {
@@ -261,7 +271,10 @@ export function MultiplayerArena({
         )}
 
         {errorMessage && (
-          <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-900">
+          <div
+            data-testid="mp-error-banner"
+            className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-900"
+          >
             {errorMessage}
           </div>
         )}
@@ -273,7 +286,7 @@ export function MultiplayerArena({
               Play a Friend Online
             </h2>
             <p className="text-xs text-stone-500">
-              P2P rooms with verified Ink settlement (+15 Win / +10 Draw / +5 Loss after ≥2 moves).
+              P2P rooms with verified Ink rewards for signed-in accounts (+15 Win / +10 Draw / +5 Loss after ≥10 moves).
             </p>
           </div>
 
@@ -543,6 +556,18 @@ export function MultiplayerArena({
           )}
         </div>
 
+        {/* Reconnecting Notice Banner */}
+        {gameState.opponentReconnecting && (
+          <div
+            data-testid="opponent-reconnecting-banner"
+            className="mb-3 flex w-full max-w-[580px] items-center justify-between gap-3 rounded-2xl border border-amber-400 bg-amber-50 px-4 py-2 text-xs text-amber-950"
+          >
+            <span className="font-semibold">
+              Connection interrupted — waiting briefly for opponent to reconnect...
+            </span>
+          </div>
+        )}
+
         {/* Incoming Draw / Takeback Offer Banner */}
         {gameState.pendingDrawOfferFrom &&
           gameState.pendingDrawOfferFrom !== gameState.localColor && (
@@ -594,6 +619,9 @@ export function MultiplayerArena({
 
         {/* 8x8 Online Board */}
         <div
+          ref={boardContainerRef}
+          role="group"
+          aria-label="Online chess board"
           data-testid="multiplayer-board"
           className="relative w-full max-w-[580px] aspect-square select-none overflow-hidden rounded-2xl border-[6px] shadow-2xl"
           style={{ borderColor: activeTheme.borderColor }}
@@ -616,14 +644,27 @@ export function MultiplayerArena({
                 return (
                   <div
                     key={sq}
+                    data-square={sq}
                     role="button"
-                    tabIndex={0}
-                    aria-label={`Online Square ${sq}${piece ? ` ${piece.color === 'w' ? 'White' : 'Black'} ${piece.type}` : ''}`}
+                    tabIndex={focusedSq === sq ? 0 : -1}
+                    aria-label={formatSquareAriaLabel('Online Square', sq, piece, {
+                      selected: isSelected,
+                      legalTarget: isLegalTarget,
+                      isCheck: isCheckSq,
+                    })}
+                    onFocus={() => setFocusedSq(sq)}
                     onClick={() => handleSquareClick(sq)}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter' || e.key === ' ') {
                         e.preventDefault();
                         handleSquareClick(sq);
+                        return;
+                      }
+                      const nextSq = getNextSquareFromKey(sq, e.key, flipped);
+                      if (nextSq) {
+                        e.preventDefault();
+                        setFocusedSq(nextSq);
+                        focusBoardSquare(boardContainerRef.current, nextSq);
                       }
                     }}
                     onDragOver={(e) => e.preventDefault()}
@@ -772,6 +813,22 @@ export function MultiplayerArena({
             </span>
           )}
         </div>
+
+        <div className="sr-only" aria-live="polite" data-testid="mp-live-announcer">
+          {formatLiveMoveAnnouncement(moveHistory[moveHistory.length - 1], {
+            inCheck: chessSnapshot.inCheck,
+            isCheckmate: gameState.gameOverReason === 'checkmate',
+            isDraw: gameState.status === 'ended' && gameState.winner === 'draw',
+          })}
+        </div>
+
+        <SanMoveInput
+          fen={gameState.fen}
+          disabled={
+            gameState.status !== 'playing' || chessSnapshot.turn !== gameState.localColor
+          }
+          onSubmitMove={attemptMove}
+        />
       </div>
 
       {/* Right Sidebar (Moves | Chat & Quotes) */}
@@ -807,14 +864,14 @@ export function MultiplayerArena({
             <div className="space-y-4">
               <div className="h-56 overflow-y-auto rounded-xl border border-stone-100 bg-stone-50/70 p-3 text-xs">
                 {movePairs.length === 0 ? (
-                  <p className="py-12 text-center font-serif italic text-stone-400">
+                  <p className="py-12 text-center font-serif italic text-stone-500">
                     Waiting for 1. e4 or opening move...
                   </p>
                 ) : (
                   <div className="grid grid-cols-[32px_1fr_1fr] gap-y-1 font-mono">
                     {movePairs.map((pair) => (
                       <div key={pair.moveNumber} className="contents">
-                        <span className="text-stone-400">{pair.moveNumber}.</span>
+                        <span className="text-stone-500">{pair.moveNumber}.</span>
                         <span className="font-semibold text-stone-800">{pair.white}</span>
                         <span className="font-semibold text-stone-600">{pair.black ?? ''}</span>
                       </div>
@@ -922,7 +979,7 @@ export function MultiplayerArena({
             <div className="flex flex-col space-y-3">
               <div className="h-52 overflow-y-auto rounded-xl border border-stone-100 bg-stone-50/70 p-3 space-y-2 text-xs">
                 {chatMessages.length === 0 ? (
-                  <p className="py-12 text-center font-serif italic text-stone-400">
+                  <p className="py-12 text-center font-serif italic text-stone-500">
                     Say hello or share a favorite literary quote!
                   </p>
                 ) : (

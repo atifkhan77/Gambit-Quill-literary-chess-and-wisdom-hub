@@ -14,11 +14,13 @@ import {
 } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { GEMINI_MODEL, readGeminiKey, writeGeminiKey } from '../ai/geminiKeyStore';
+import { useAuth } from '../context/useAuth';
 import { useGame } from '../context/useGame';
+import { useAccessibleModal } from '../hooks/useAccessibleModal';
 import type { GeneratorConfig } from '../types/game';
 import {
   MIN_INK_WORD_COUNT,
-  parseBookFile,
   type ParsedRawBook,
   type ParsedRawChapter,
 } from '../utils/bookParser';
@@ -39,6 +41,8 @@ interface BookImportModalProps {
 }
 
 export function BookImportModal({ onClose, onImported }: BookImportModalProps) {
+  const { user } = useAuth();
+  const keyUserId = user?.id ?? 'default';
   const { player, importCustomBook, updateGeneratorConfig, pushToast } = useGame();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -46,6 +50,7 @@ export function BookImportModal({ onClose, onImported }: BookImportModalProps) {
   const [isParsing, setIsParsing] = useState(false);
   const [parseStatus, setParseStatus] = useState<string>('Extracting pages...');
   const [isGenerating, setIsGenerating] = useState(false);
+  const dialogRef = useAccessibleModal({ onClose, disabled: isGenerating });
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -56,8 +61,11 @@ export function BookImportModal({ onClose, onImported }: BookImportModalProps) {
   const [coverAccent, setCoverAccent] = useState(ACCENT_PALETTE[0]);
   const [chapters, setChapters] = useState<ParsedRawChapter[]>([]);
 
-  // Generator config state (initialized from player settings)
+  // Generator config & browser-local Gemini key state
   const [genConfig, setGenConfig] = useState<GeneratorConfig>(player.generatorConfig);
+  const initialGemini = readGeminiKey(keyUserId);
+  const [geminiKeyDraft, setGeminiKeyDraft] = useState(initialGemini.apiKey);
+  const [rememberGeminiKey, setRememberGeminiKey] = useState(initialGemini.rememberOnDevice);
 
   const handleConfigChange = (patch: Partial<GeneratorConfig>) => {
     const next = { ...genConfig, ...patch };
@@ -70,6 +78,7 @@ export function BookImportModal({ onClose, onImported }: BookImportModalProps) {
     setParseStatus('Extracting pages...');
     setIsParsing(true);
     try {
+      const { parseBookFile } = await import('../utils/bookParser');
       const parsed = await parseBookFile(file, (status) => setParseStatus(status));
       setParsedBook(parsed);
       setTitle(parsed.title);
@@ -90,11 +99,12 @@ export function BookImportModal({ onClose, onImported }: BookImportModalProps) {
 
   const handleConfirmImport = async () => {
     if (!parsedBook || chapters.length === 0) return;
-    if (genConfig.mode === 'gemini_api' && !genConfig.geminiApiKey?.trim()) {
+    if (genConfig.mode === 'gemini_api' && !geminiKeyDraft.trim()) {
       setError('Please enter a Gemini API key or select Auto Capability Ladder / Standard Engine.');
       return;
     }
 
+    writeGeminiKey(keyUserId, geminiKeyDraft, rememberGeminiKey);
     setError(null);
     setIsGenerating(true);
     setProgress({ done: 0, total: chapters.length });
@@ -109,7 +119,8 @@ export function BookImportModal({ onClose, onImported }: BookImportModalProps) {
           coverAccentColor: coverAccent,
         },
         genConfig,
-        (done, total) => setProgress({ done, total })
+        (done, total) => setProgress({ done, total }),
+        { userId: keyUserId, geminiApiKey: geminiKeyDraft.trim() || undefined }
       );
 
       if (fallbackCount > 0) {
@@ -135,7 +146,13 @@ export function BookImportModal({ onClose, onImported }: BookImportModalProps) {
 
   const modalBody = (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-stone-950/75 backdrop-blur-sm p-4 overflow-y-auto">
-      <div className="relative w-full max-w-2xl max-h-[88vh] flex flex-col rounded-2xl bg-[#fbf8f1] text-stone-900 shadow-2xl border border-stone-300 overflow-hidden">
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Import Your Own Book"
+        className="relative w-full max-w-2xl max-h-[88vh] flex flex-col rounded-2xl bg-[#fbf8f1] text-stone-900 shadow-2xl border border-stone-300 overflow-hidden"
+      >
         {/* Sticky Modal Header */}
         <div className="shrink-0 border-b border-stone-200 px-6 py-4 flex items-start justify-between gap-4">
           <div>
@@ -233,7 +250,7 @@ export function BookImportModal({ onClose, onImported }: BookImportModalProps) {
                     genConfig.mode === 'gemini_api' ? 'text-amber-100/75' : 'text-stone-600'
                   }`}
                 >
-                  Fast gemini-2.5-flash JSON schema generation with your API key.
+                  Fast {GEMINI_MODEL} JSON schema generation with your API key.
                 </p>
               </div>
             </button>
@@ -261,18 +278,42 @@ export function BookImportModal({ onClose, onImported }: BookImportModalProps) {
           </div>
 
           {(genConfig.mode === 'gemini_api' || genConfig.mode === 'auto') && (
-            <div className="mt-3 flex flex-col gap-2 border-t border-stone-100 pt-3 sm:flex-row sm:items-center">
-              <span className="text-xs font-semibold text-stone-600 shrink-0">
-                Optional Gemini API Key:
-              </span>
-              <input
-                type="password"
-                value={genConfig.geminiApiKey ?? ''}
-                onChange={(e) => handleConfigChange({ geminiApiKey: e.target.value })}
-                disabled={isGenerating}
-                placeholder="Paste free Google AI Studio key (optional — saved locally)"
-                className="flex-1 rounded-xl border border-stone-200 bg-white px-3 py-2 text-xs text-stone-900 placeholder:text-stone-400"
-              />
+            <div className="mt-3 space-y-2 border-t border-stone-100 pt-3">
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                <span className="text-xs font-semibold text-stone-600 shrink-0">
+                  Optional Gemini API Key:
+                </span>
+                <input
+                  type="password"
+                  value={geminiKeyDraft}
+                  onChange={(e) => {
+                    setGeminiKeyDraft(e.target.value);
+                    writeGeminiKey(keyUserId, e.target.value, rememberGeminiKey);
+                  }}
+                  disabled={isGenerating}
+                  placeholder="Paste restricted Google AI Studio key (optional)"
+                  className="flex-1 rounded-xl border border-stone-200 bg-white px-3 py-2 text-xs text-stone-900 placeholder:text-stone-400"
+                />
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-stone-500">
+                <span>
+                  Stored only in this browser. Create a key restricted to the Generative Language
+                  API in Google AI Studio.
+                </span>
+                <label className="inline-flex items-center gap-1.5 font-medium text-stone-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={rememberGeminiKey}
+                    disabled={isGenerating}
+                    onChange={(e) => {
+                      const checked = e.target.checked;
+                      setRememberGeminiKey(checked);
+                      writeGeminiKey(keyUserId, geminiKeyDraft, checked);
+                    }}
+                  />
+                  Remember on this device
+                </label>
+              </div>
             </div>
           )}
         </div>

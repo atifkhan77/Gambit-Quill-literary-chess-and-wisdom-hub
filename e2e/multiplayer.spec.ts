@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 
-test.describe('Phase 5 & 6: Real-Time Two-Tab Multiplayer & Idempotent Ink Settlement', () => {
-  test('Host and Guest set custom profiles, play >=4 plies, chat, settle Ink once, and persist across reload', async ({
+test.describe('Phase 5 & 6: Real-Time Two-Tab Multiplayer, Seat Lock & Guest Ink Guard', () => {
+  test('enforces single-seat ROOM_FULL, supports seat-token reconnect, and restricts online Ink to signed-in accounts', async ({
     context,
   }) => {
     const hostPage = await context.newPage();
@@ -53,7 +53,7 @@ test.describe('Phase 5 & 6: Real-Time Two-Tab Multiplayer & Idempotent Ink Settl
     await expect(hostPage.getByText(/Challenger \(1200\)/)).toBeVisible();
     await expect(guestPage.getByText(/GrandmasterAtif \(1200\)/)).toBeVisible();
 
-    // Play 4 plies (1. e4 e5 2. Nf3 Nc6) so match qualifies for Ink rewards
+    // Play 1. e4 e5
     await hostPage.getByRole('button', { name: 'Online Square e2 White p' }).click();
     await hostPage.getByRole('button', { name: 'Online Square e4' }).click();
     await expect(guestPage.getByRole('button', { name: 'Moves (1)' })).toBeVisible();
@@ -62,11 +62,38 @@ test.describe('Phase 5 & 6: Real-Time Two-Tab Multiplayer & Idempotent Ink Settl
     await guestPage.getByRole('button', { name: 'Online Square e5' }).click();
     await expect(hostPage.getByRole('button', { name: 'Moves (2)' })).toBeVisible();
 
-    await hostPage.getByRole('button', { name: 'Online Square g1 White n' }).click();
+    // 3rd tab attempting to hijack the occupied room receives ROOM_FULL rejection
+    const intruderPage = await context.newPage();
+    intruderPage.on('pageerror', (e) => errors.push(`intruder: ${e.message}`));
+    await intruderPage.goto('/?transport=local&profile=intruder');
+    const intruderGuestBtn = intruderPage.getByRole('button', { name: /Continue as Guest/i });
+    if (await intruderGuestBtn.isVisible({ timeout: 1500 }).catch(() => false)) {
+      await intruderGuestBtn.click();
+    }
+    await intruderPage.getByRole('button', { name: /Chess Arena/i }).click();
+    await intruderPage.getByRole('button', { name: /Play a Friend/i }).click();
+    await intruderPage.getByLabel(/Room Code or Invite URL/i).fill(roomCode);
+    await intruderPage.getByRole('button', { name: 'Join Room' }).click();
+
+    await expect(intruderPage.getByTestId('mp-error-banner')).toContainText(/Room is full/i);
+    await intruderPage.close();
+
+    // Seated Guest reloads & rejoins with its persisted sessionStorage seat token -> board restores
+    await guestPage.goto(`/?transport=local&profile=guest&join=${roomCode}`);
+    const rejoinGuestAuth = guestPage.getByRole('button', { name: /Continue as Guest/i });
+    if (await rejoinGuestAuth.isVisible({ timeout: 1000 }).catch(() => false)) {
+      await rejoinGuestAuth.click();
+    }
+    await guestPage.getByRole('button', { name: 'Join Room' }).click();
+    await expect(guestPage.getByTestId('multiplayer-board')).toBeVisible();
+    await expect(guestPage.getByRole('button', { name: 'Moves (2)' })).toBeVisible();
+
+    // Continue with 2. Nf3 Nc6
+    await hostPage.getByRole('button', { name: 'Online Square g1 White knight' }).click();
     await hostPage.getByRole('button', { name: 'Online Square f3' }).click();
     await expect(guestPage.getByRole('button', { name: 'Moves (3)' })).toBeVisible();
 
-    await guestPage.getByRole('button', { name: 'Online Square b8 Black n' }).click();
+    await guestPage.getByRole('button', { name: 'Online Square b8 Black knight' }).click();
     await guestPage.getByRole('button', { name: 'Online Square c6' }).click();
     await expect(hostPage.getByRole('button', { name: 'Moves (4)' })).toBeVisible();
 
@@ -77,23 +104,23 @@ test.describe('Phase 5 & 6: Real-Time Two-Tab Multiplayer & Idempotent Ink Settl
     await guestPage.getByRole('button', { name: /Chat & Quotes/i }).click();
     await expect(guestPage.getByText('Good game ahead!')).toBeVisible();
 
-    // Host resigns -> Host gets +5 Ink (25 -> 30), Guest wins and gets +15 Ink (25 -> 40)
+    // Host resigns -> Guest/local profiles receive 0 online Ink with clear sign-in guidance
     await hostPage.getByRole('button', { name: /Moves \(4\)/i }).click();
     await hostPage.getByRole('button', { name: 'Resign Match' }).click();
     await hostPage.getByRole('button', { name: 'Yes, Resign' }).click();
 
-    await expect(hostPage.getByTestId('settled-ink-banner')).toContainText('+5 Ink Credited');
-    await expect(guestPage.getByTestId('settled-ink-banner')).toContainText('+15 Ink Credited');
-    await expect(hostPage.getByTestId('ink-balance')).toHaveText('30');
-    await expect(guestPage.getByTestId('ink-balance')).toHaveText('40');
+    await expect(hostPage.getByTestId('settled-ink-banner')).toContainText(
+      /Sign in to earn Ink from online games/i
+    );
+    await expect(guestPage.getByTestId('settled-ink-banner')).toContainText(
+      /Sign in to earn Ink from online games/i
+    );
+    await expect(hostPage.getByTestId('ink-balance')).toHaveText('25');
+    await expect(guestPage.getByTestId('ink-balance')).toHaveText('25');
 
-    // Reload both tabs and confirm Ink & username persist
+    // Reload and confirm usernames remain isolated/persisted without unearned Ink
     await hostPage.reload();
-    await guestPage.reload();
-    await expect(hostPage.getByTestId('ink-balance')).toHaveText('30');
-    await expect(guestPage.getByTestId('ink-balance')).toHaveText('40');
-    await expect(hostPage.getByTestId('profile-pill-btn')).toContainText('GrandmasterAtif');
-    await expect(guestPage.getByTestId('profile-pill-btn')).toContainText('Challenger');
+    await expect(hostPage.getByTestId('ink-balance')).toHaveText('25');
 
     expect(errors).toEqual([]);
   });

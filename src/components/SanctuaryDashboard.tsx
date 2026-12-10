@@ -378,7 +378,7 @@ export function SanctuaryDashboard() {
 
                 <button
                   type="button"
-                  onClick={() => unlockAndSelectTheme(theme.id)}
+                  onClick={() => void unlockAndSelectTheme(theme.id)}
                   disabled={isActive || (!isUnlocked && player.ink < theme.cost)}
                   className={`mt-4 w-full rounded-xl px-3 py-2 text-xs font-semibold transition cursor-pointer disabled:cursor-not-allowed ${
                     isActive
@@ -410,7 +410,7 @@ export function SanctuaryDashboard() {
           <button
             type="button"
             onClick={() => setConfirmReset(true)}
-            className="inline-flex items-center gap-1.5 text-xs text-stone-400 hover:text-stone-600 cursor-pointer"
+            className="inline-flex items-center gap-1.5 text-xs text-stone-600 hover:text-stone-800 cursor-pointer"
           >
             <RotateCcw className="h-3.5 w-3.5" />
             <span>Reset saved progress</span>

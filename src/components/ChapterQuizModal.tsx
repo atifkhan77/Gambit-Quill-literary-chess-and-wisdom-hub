@@ -18,7 +18,9 @@ import {
 import { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { askAiTutorFollowUp } from '../ai/aiEngine';
+import { useAuth } from '../context/useAuth';
 import { useGame } from '../context/useGame';
+import { useAccessibleModal } from '../hooks/useAccessibleModal';
 import type { Book, Chapter, QuizQuestion } from '../types/game';
 import {
   evaluateConceptMatch,
@@ -65,6 +67,8 @@ function initQuestionState(q: QuizQuestion | undefined): QuestionInteractiveStat
 }
 
 export function ChapterQuizModal({ book, chapter, onClose }: ChapterQuizModalProps) {
+  const dialogRef = useAccessibleModal({ onClose });
+  const { user } = useAuth();
   const { allQuotes, player, activePersona, completeChapterQuiz, regenerateChapterQuiz } =
     useGame();
   const questions = chapter.quiz;
@@ -274,6 +278,7 @@ export function ChapterQuizModal({ book, chapter, onClose }: ChapterQuizModalPro
         question: activeQuestion,
         userAnswerSummary: attemptSummary,
         config: player.generatorConfig,
+        userId: user?.id,
       });
       setTutorReply({
         explanation: res.explanation,
@@ -343,6 +348,7 @@ export function ChapterQuizModal({ book, chapter, onClose }: ChapterQuizModalPro
 
   const modalBody = (
     <div
+      ref={dialogRef}
       className="fixed inset-0 z-50 flex items-center justify-center bg-stone-950/75 backdrop-blur-sm p-4 overflow-y-auto"
       role="dialog"
       aria-modal="true"

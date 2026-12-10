@@ -8,6 +8,7 @@ import type {
   SequenceOrderQuestion,
   WebLlmModelId,
 } from '../types/game';
+import { GEMINI_MODEL, readGeminiKey } from './geminiKeyStore';
 import {
   AI_TUTOR_SYSTEM_PROMPT,
   buildQuizGenerationUserPrompt,
@@ -15,6 +16,7 @@ import {
   CONCEPTUAL_QUIZ_SYSTEM_PROMPT,
   GEMINI_QUIZ_RESPONSE_SCHEMA,
 } from './promptTemplates';
+import { computePassageMatchScore, validateGeneratedQuiz } from './quizValidator';
 
 export type AiEngineTierUsed = 'gemini_api' | 'chrome_ai' | 'webllm' | 'semantic';
 
@@ -62,6 +64,27 @@ export interface AiCapabilityStatus {
   webLlmCached: boolean;
   activeTier: AiEngineTierUsed;
   badgeLabel: string;
+}
+
+let lastAiFallbackNotice: string | null = null;
+const aiNoticeListeners = new Set<(notice: string | null) => void>();
+
+export function getLastAiFallbackNotice(): string | null {
+  return lastAiFallbackNotice;
+}
+
+export function subscribeAiFallbackNotice(cb: (notice: string | null) => void): () => void {
+  aiNoticeListeners.add(cb);
+  return () => {
+    aiNoticeListeners.delete(cb);
+  };
+}
+
+function publishAiFallbackNotice(notice: string | null) {
+  lastAiFallbackNotice = notice;
+  for (const cb of aiNoticeListeners) {
+    cb(notice);
+  }
 }
 
 interface ChromeLanguageModelSession {
@@ -158,6 +181,9 @@ export async function checkChromeAiAvailable(): Promise<boolean> {
 export async function isWebLlmModelCached(modelId: WebLlmModelId): Promise<boolean> {
   if (typeof caches === 'undefined') return false;
   try {
+    const keys = await caches.keys();
+    const hasWebLlmStore = keys.some((k) => k.toLowerCase().includes('webllm'));
+    if (!hasWebLlmStore) return false;
     const resolvedId = await resolveWebLlmModelId(modelId);
     const { hasModelInCache } = await import('@mlc-ai/web-llm');
     return await hasModelInCache(resolvedId);
@@ -292,9 +318,20 @@ export async function clearWebLlmModelCache(modelId: WebLlmModelId): Promise<voi
   }
 }
 
-export async function detectAiCapabilities(config: GeneratorConfig): Promise<AiCapabilityStatus> {
+function resolveEffectiveGeminiKey(userId?: string, explicitKey?: string): string {
+  const cleanExplicit = explicitKey?.trim();
+  if (cleanExplicit) return cleanExplicit;
+  if (userId) return readGeminiKey(userId).apiKey.trim();
+  return '';
+}
+
+export async function detectAiCapabilities(
+  config: GeneratorConfig,
+  userId?: string,
+  explicitGeminiKey?: string
+): Promise<AiCapabilityStatus> {
   const hasWebGpu = isWebGpuSupported();
-  const hasGeminiKey = Boolean(config.geminiApiKey?.trim());
+  const hasGeminiKey = Boolean(resolveEffectiveGeminiKey(userId, explicitGeminiKey));
   const hasChromeAi = await checkChromeAiAvailable();
   const webLlmCached = hasWebGpu ? await isWebLlmModelCached(config.webLlmModel) : false;
 
@@ -651,7 +688,7 @@ export function validateAiQuizPayload(
     }
   }
 
-  if (validQuestions.length < 3) return null;
+  if (validQuestions.length === 0) return null;
 
   const validQuotes = (Array.isArray(parsed.quotes) ? parsed.quotes : [])
     .filter((t): t is string => typeof t === 'string' && t.trim().length >= 25)
@@ -916,9 +953,9 @@ async function callGeminiStructured(
   userPrompt: string,
   useQuizSchema: boolean
 ): Promise<string> {
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(
-    apiKey.trim()
-  )}`;
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+    GEMINI_MODEL
+  )}:generateContent`;
 
   const generationConfig: Record<string, unknown> = {
     temperature: 0.4,
@@ -930,7 +967,10 @@ async function callGeminiStructured(
 
   const res = await fetch(endpoint, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      'x-goog-api-key': apiKey.trim(),
+    },
     body: JSON.stringify({
       systemInstruction: { parts: [{ text: systemPrompt }] },
       contents: [{ parts: [{ text: userPrompt }] }],
@@ -939,7 +979,14 @@ async function callGeminiStructured(
   });
 
   if (!res.ok) {
-    throw new Error(`Gemini API returned status ${res.status}`);
+    let errDetail = `status ${res.status}`;
+    try {
+      const errBody = (await res.json()) as { error?: { message?: string } };
+      if (errBody?.error?.message) errDetail = `${res.status}: ${errBody.error.message}`;
+    } catch {
+      // Ignore parse failure
+    }
+    throw new Error(`Gemini API failed (${errDetail})`);
   }
   const data = (await res.json()) as {
     candidates?: { content?: { parts?: { text?: string }[] } }[];
@@ -984,10 +1031,13 @@ export async function generateConceptualQuizWithAI(params: {
   author: string;
   chapterText: string;
   config: GeneratorConfig;
+  userId?: string;
+  geminiApiKey?: string;
   otherChapterSentences?: string[];
   onProgress?: (evt: AiProgressEvent) => void;
 }): Promise<AiGenerationResult> {
-  const { config } = params;
+  const { config, userId, geminiApiKey } = params;
+  const effectiveGeminiKey = resolveEffectiveGeminiKey(userId, geminiApiKey);
   const condensedText = compressChapterForAiContext(params.chapterText, 9500);
   const userPrompt = buildQuizGenerationUserPrompt({
     chapterTitle: params.chapterTitle,
@@ -997,15 +1047,14 @@ export async function generateConceptualQuizWithAI(params: {
     questionCount: config.questionCount || 4,
   });
 
-  const caps = await detectAiCapabilities(config);
-  const desiredTier = caps.activeTier;
+  const caps = await detectAiCapabilities(config, userId, geminiApiKey);
 
   const tryTier = async (
     tier: AiEngineTierUsed
   ): Promise<{ quotes: string[]; quiz: QuizQuestion[] } | null> => {
-    if (tier === 'gemini_api' && config.geminiApiKey?.trim()) {
+    if (tier === 'gemini_api' && effectiveGeminiKey) {
       const raw = await callGeminiStructured(
-        config.geminiApiKey,
+        effectiveGeminiKey,
         CONCEPTUAL_QUIZ_SYSTEM_PROMPT,
         userPrompt,
         true
@@ -1029,30 +1078,81 @@ export async function generateConceptualQuizWithAI(params: {
     return null;
   };
 
-  if (desiredTier !== 'semantic') {
+  // Ordered candidate neural tiers to attempt before falling back to TF-IDF semantic analyzer
+  const candidateTiers: AiEngineTierUsed[] = [];
+  if (config.mode === 'auto') {
+    if (caps.hasGeminiKey) candidateTiers.push('gemini_api');
+    if (caps.hasChromeAi) candidateTiers.push('chrome_ai');
+    if (caps.hasWebGpu && caps.webLlmCached) candidateTiers.push('webllm');
+  } else if (caps.activeTier !== 'semantic') {
+    candidateTiers.push(caps.activeTier);
+    // In explicit gemini_api mode, also allow falling through on 404/model errors to available local tiers
+    if (caps.activeTier === 'gemini_api') {
+      if (caps.hasChromeAi) candidateTiers.push('chrome_ai');
+      if (caps.hasWebGpu && caps.webLlmCached) candidateTiers.push('webllm');
+    }
+  }
+
+  const targetCount = config.questionCount || 4;
+  let lastErrorMsg: string | undefined;
+  for (const tier of candidateTiers) {
     try {
-      const result = await tryTier(desiredTier);
+      const result = await tryTier(tier);
       if (result) {
+        const validation = validateGeneratedQuiz(result.quiz, params.chapterText);
+        if (validation.valid.length === 0) {
+          lastErrorMsg = `Tier ${tier} failed grounding validation (${validation.rejected.length} dropped).`;
+          continue;
+        }
+
+        const verifiedQuotes = result.quotes.filter(
+          (quote) => computePassageMatchScore(quote, params.chapterText) >= 0.85
+        );
+
+        let finalQuiz = [...validation.valid];
+        let finalQuotes = verifiedQuotes;
+        let usedValidationFallback = false;
+
+        if (validation.rejected.length > 0 || finalQuiz.length < targetCount || finalQuotes.length === 0) {
+          const semantic = generateSemanticFallbackQuiz({
+            chapterId: params.chapterId,
+            chapterTitle: params.chapterTitle,
+            chapterText: params.chapterText,
+            otherChapterSentences: params.otherChapterSentences,
+          });
+          if (finalQuiz.length < targetCount) {
+            const seenPrompts = new Set(finalQuiz.map((q) => q.prompt.toLowerCase()));
+            for (const sq of semantic.quiz) {
+              if (finalQuiz.length >= targetCount) break;
+              if (!seenPrompts.has(sq.prompt.toLowerCase())) {
+                finalQuiz.push(sq);
+                seenPrompts.add(sq.prompt.toLowerCase());
+              }
+            }
+          }
+          if (finalQuotes.length === 0) {
+            finalQuotes = semantic.quotes;
+          }
+          if (validation.rejected.length > 0) {
+            usedValidationFallback = true;
+            lastErrorMsg = `Verified ${validation.valid.length} AI question(s); dropped ${validation.rejected.length} ungrounded item(s) and backfilled offline.`;
+          }
+        }
+
+        const usedValidation = Boolean(lastErrorMsg) || usedValidationFallback;
+        publishAiFallbackNotice(usedValidation ? lastErrorMsg ?? 'Fallback engine used' : null);
+
         return {
-          ...result,
-          engineUsed: desiredTier,
-          usedFallback: false,
+          quotes: finalQuotes,
+          quiz: finalQuiz.slice(0, targetCount),
+          engineUsed: tier,
+          usedFallback: usedValidation,
+          errorMessage: lastErrorMsg,
         };
       }
-      throw new Error('AI response could not be validated into conceptual quiz schema.');
+      lastErrorMsg = `Tier ${tier} output could not be validated.`;
     } catch (err) {
-      const semantic = generateSemanticFallbackQuiz({
-        chapterId: params.chapterId,
-        chapterTitle: params.chapterTitle,
-        chapterText: params.chapterText,
-        otherChapterSentences: params.otherChapterSentences,
-      });
-      return {
-        ...semantic,
-        engineUsed: 'semantic',
-        usedFallback: true,
-        errorMessage: err instanceof Error ? err.message : 'AI generation failed',
-      };
+      lastErrorMsg = err instanceof Error ? err.message : `${tier} generation failed`;
     }
   }
 
@@ -1063,10 +1163,16 @@ export async function generateConceptualQuizWithAI(params: {
     otherChapterSentences: params.otherChapterSentences,
   });
 
+  const fallbackUsed = candidateTiers.length > 0;
+  publishAiFallbackNotice(
+    fallbackUsed ? lastErrorMsg ?? 'Neural AI unavailable; using Standard TF-IDF Engine' : null
+  );
+
   return {
     ...semantic,
     engineUsed: 'semantic',
-    usedFallback: false,
+    usedFallback: fallbackUsed,
+    errorMessage: lastErrorMsg,
   };
 }
 
@@ -1075,8 +1181,11 @@ export async function askAiTutorFollowUp(params: {
   question: QuizQuestion;
   userAnswerSummary: string;
   config: GeneratorConfig;
+  userId?: string;
+  geminiApiKey?: string;
 }): Promise<{ explanation: string; engineUsed: AiEngineTierUsed }> {
-  const caps = await detectAiCapabilities(params.config);
+  const caps = await detectAiCapabilities(params.config, params.userId, params.geminiApiKey);
+  const effectiveKey = resolveEffectiveGeminiKey(params.userId, params.geminiApiKey);
   const prompt = buildTutorFollowUpPrompt({
     chapterTitle: params.chapterTitle,
     question: params.question,
@@ -1084,13 +1193,8 @@ export async function askAiTutorFollowUp(params: {
   });
 
   try {
-    if (caps.activeTier === 'gemini_api' && params.config.geminiApiKey?.trim()) {
-      const text = await callGeminiStructured(
-        params.config.geminiApiKey,
-        AI_TUTOR_SYSTEM_PROMPT,
-        prompt,
-        false
-      );
+    if (caps.activeTier === 'gemini_api' && effectiveKey) {
+      const text = await callGeminiStructured(effectiveKey, AI_TUTOR_SYSTEM_PROMPT, prompt, false);
       if (text.trim()) return { explanation: text.trim(), engineUsed: 'gemini_api' };
     } else if (caps.activeTier === 'chrome_ai') {
       const text = await callChromeBuiltInAi(AI_TUTOR_SYSTEM_PROMPT, prompt);

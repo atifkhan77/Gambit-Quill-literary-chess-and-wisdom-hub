@@ -18,7 +18,7 @@ import { useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useAuth } from '../context/useAuth';
 import { useGame } from '../context/useGame';
-import { SupabaseProfileSync, type CloudSyncSession } from '../services/profileSync';
+import { useAccessibleModal } from '../hooks/useAccessibleModal';
 import type { AvatarId } from '../types/game';
 import { AVATAR_OPTIONS, exportProfileBackupJson } from '../utils/profileUtils';
 import { AvatarIcon } from './AvatarIcon';
@@ -31,7 +31,8 @@ interface PlayerProfileModalProps {
 }
 
 export function PlayerProfileModal({ onClose }: PlayerProfileModalProps) {
-  const { user, signOut } = useAuth();
+  const dialogRef = useAccessibleModal({ onClose });
+  const { user, authMode, signOut, signInWithMagicLink } = useAuth();
   const {
     player,
     publicBadge,
@@ -39,6 +40,8 @@ export function PlayerProfileModal({ onClose }: PlayerProfileModalProps) {
     importLegacyGuestData,
     updateProfile,
     restoreProfileBackup,
+    syncStatus,
+    lastSyncedAt,
     pushToast,
   } = useGame();
 
@@ -51,10 +54,7 @@ export function PlayerProfileModal({ onClose }: PlayerProfileModalProps) {
   const [reviewMoves, setReviewMoves] = useState<Move[] | null>(null);
   const restoreInputRef = useRef<HTMLInputElement | null>(null);
 
-  const isCloudConfigured = SupabaseProfileSync.isConfigured();
-  const [cloudSession, setCloudSession] = useState<CloudSyncSession | null>(() =>
-    SupabaseProfileSync.getStoredSession()
-  );
+  const isCloudConfigured = authMode === 'supabase';
   const [magicEmail, setMagicEmail] = useState('');
   const [magicSent, setMagicSent] = useState(false);
 
@@ -106,7 +106,7 @@ export function PlayerProfileModal({ onClose }: PlayerProfileModalProps) {
   const handleSendMagicLink = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      await SupabaseProfileSync.sendMagicLink(magicEmail);
+      await signInWithMagicLink(magicEmail);
       setMagicSent(true);
       pushToast('Magic sign-in link sent to your email!', 'info');
     } catch (err) {
@@ -121,7 +121,9 @@ export function PlayerProfileModal({ onClose }: PlayerProfileModalProps) {
   const modalBody = (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-stone-950/75 backdrop-blur-sm p-4 overflow-y-auto">
       <div
+        ref={dialogRef}
         role="dialog"
+        aria-modal="true"
         aria-label="Player Profile"
         className="relative w-full max-w-2xl max-h-[88vh] flex flex-col rounded-2xl bg-[#fbf8f1] text-stone-900 shadow-2xl border border-stone-300 overflow-hidden"
       >
@@ -489,53 +491,77 @@ export function PlayerProfileModal({ onClose }: PlayerProfileModalProps) {
 
               {!isCloudConfigured ? (
                 <p className="text-xs leading-relaxed text-stone-700">
-                  <strong>Offline Local Account Active</strong> — Export backup anytime to transfer
-                  devices. (Configure <code>VITE_SUPABASE_URL</code> and{' '}
-                  <code>VITE_SUPABASE_ANON_KEY</code> to enable Magic Link cloud sync.)
+                  <strong>Profiles on this device active</strong> — Export a backup anytime to
+                  transfer reading progress across browsers. (Configure{' '}
+                  <code>VITE_SUPABASE_URL</code> and <code>VITE_SUPABASE_ANON_KEY</code> for cloud
+                  sync and verified multiplayer rewards.)
                 </p>
-              ) : cloudSession ? (
+              ) : user && !user.isGuest ? (
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                  <span className="font-semibold text-emerald-900">
-                    Signed in as {cloudSession.email}
-                  </span>
-                  <div className="flex gap-2">
-                    <button
-                      type="button"
-                      onClick={() => void SupabaseProfileSync.pushProfile(cloudSession, player)}
-                      className="rounded-lg bg-stone-900 px-3 py-1.5 font-semibold text-white cursor-pointer"
+                  <div className="space-y-0.5">
+                    <span className="block font-semibold text-emerald-900">
+                      Signed in as {user.email}
+                    </span>
+                    <span
+                      data-testid="profile-sync-status"
+                      className={`block text-[11px] ${
+                        syncStatus === 'error'
+                          ? 'font-semibold text-rose-700'
+                          : 'text-stone-600'
+                      }`}
                     >
-                      Push Now
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        SupabaseProfileSync.signOut();
-                        setCloudSession(null);
-                      }}
-                      className="rounded-lg border border-stone-300 bg-white px-3 py-1.5 font-semibold text-stone-700 cursor-pointer"
-                    >
-                      Sign Out
-                    </button>
+                      {syncStatus === 'error'
+                        ? 'Sync failed, retrying automatically...'
+                        : syncStatus === 'syncing'
+                        ? 'Syncing changes to cloud...'
+                        : syncStatus === 'offline'
+                        ? 'Offline — changes queued on this device'
+                        : lastSyncedAt
+                        ? `Last synced ${new Date(lastSyncedAt).toLocaleTimeString()}`
+                        : 'Cloud profile connected'}
+                    </span>
                   </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      void signOut();
+                    }}
+                    className="rounded-lg border border-stone-300 bg-white px-3 py-1.5 font-semibold text-stone-700 cursor-pointer"
+                  >
+                    Sign Out
+                  </button>
                 </div>
               ) : (
-                <form onSubmit={handleSendMagicLink} className="flex gap-2">
-                  <input
-                    type="email"
-                    required
-                    value={magicEmail}
-                    onChange={(e) => setMagicEmail(e.target.value)}
-                    placeholder="Enter email for Magic Link sync"
-                    className="flex-1 rounded-xl border border-stone-200 bg-white px-3 py-2 text-xs text-stone-900"
-                  />
+                <div className="space-y-3">
+                  <form onSubmit={handleSendMagicLink} className="flex gap-2">
+                    <input
+                      type="email"
+                      required
+                      value={magicEmail}
+                      onChange={(e) => setMagicEmail(e.target.value)}
+                      placeholder="Enter email for Magic Link sync"
+                      className="flex-1 rounded-xl border border-stone-200 bg-white px-3 py-2 text-xs text-stone-900"
+                    />
+                    <button
+                      type="submit"
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-amber-800 px-4 py-2 text-xs font-semibold text-white hover:bg-amber-900 cursor-pointer"
+                    >
+                      <Mail className="h-3.5 w-3.5" />
+                      {magicSent ? 'Sent!' : 'Send Magic Link'}
+                    </button>
+                  </form>
                   <button
-                    type="submit"
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-amber-800 px-4 py-2 text-xs font-semibold text-white hover:bg-amber-900 cursor-pointer"
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      void signOut();
+                    }}
+                    className="rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-xs font-semibold text-stone-700 hover:bg-stone-50 cursor-pointer"
                   >
-                    <Mail className="h-3.5 w-3.5" />
-                    {magicSent ? 'Sent!' : 'Send Magic Link'}
+                    Sign in to sync
                   </button>
-                </form>
+                </div>
               )}
             </div>
           </div>

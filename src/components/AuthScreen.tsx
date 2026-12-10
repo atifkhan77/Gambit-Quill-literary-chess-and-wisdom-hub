@@ -61,6 +61,15 @@ export function AuthScreen() {
 
         {/* Auth Card */}
         <div className="rounded-3xl border border-amber-500/20 bg-[#fffcf5] p-6 text-stone-900 shadow-2xl sm:p-8">
+          <div className="mb-3 flex items-center justify-between gap-2 text-[11px] font-semibold uppercase tracking-wider text-stone-500">
+            <span>
+              {authMode === 'supabase' ? 'Cloud Account' : 'Profiles on this device'}
+            </span>
+            <span className="rounded-full bg-stone-100 px-2.5 py-0.5 text-[10px] font-bold text-stone-700">
+              {authMode === 'supabase' ? 'Synced' : 'Local Only'}
+            </span>
+          </div>
+
           {/* Tab Toggle */}
           <div className="grid grid-cols-2 gap-1.5 rounded-2xl bg-stone-100 p-1">
             <button
@@ -231,11 +240,11 @@ export function AuthScreen() {
               Your Chess Rating, Ink, and Uploaded Books are saved privately to your account.
             </span>
           </div>
-          <p className="mt-2 text-center text-[10px] text-stone-400">
+          <p className="mt-2 text-center text-[10px] text-stone-500">
             <Lock className="mr-1 inline h-3 w-3" />
             {authMode === 'supabase'
               ? 'Secured with Supabase Auth & Row-Level Security'
-              : 'Local Account Mode active (per-user browser isolation)'}
+              : 'Profiles on this device keep progress separate, but are not protected against someone with access to this browser. Connect Supabase Auth for cloud security.'}
           </p>
         </div>
       </div>

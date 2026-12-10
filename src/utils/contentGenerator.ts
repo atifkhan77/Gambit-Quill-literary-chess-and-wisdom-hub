@@ -588,7 +588,8 @@ export async function generateAIChapterAssets(
     otherChapterSentences?: string[];
   },
   config: GeneratorConfig,
-  onProgress?: (evt: AiProgressEvent) => void
+  onProgress?: (evt: AiProgressEvent) => void,
+  authOptions?: { userId?: string; geminiApiKey?: string }
 ): Promise<ChapterAssetsResult> {
   const aiResult = await generateConceptualQuizWithAI({
     chapterId: chapter.id,
@@ -597,6 +598,8 @@ export async function generateAIChapterAssets(
     author: bookContext.author,
     chapterText: chapter.content,
     config,
+    userId: authOptions?.userId,
+    geminiApiKey: authOptions?.geminiApiKey,
     otherChapterSentences: bookContext.otherChapterSentences,
     onProgress,
   });
@@ -654,7 +657,8 @@ export async function buildImportedBookWithAssets(
     coverAccentColor: string;
   },
   generatorConfig: GeneratorConfig,
-  onProgress?: (completed: number, total: number) => void
+  onProgress?: (completed: number, total: number) => void,
+  authOptions?: { userId?: string; geminiApiKey?: string }
 ): Promise<{ book: Book; quotes: Quote[]; fallbackCount: number }> {
   const bookId = `book-custom-${Date.now()}`;
   const allSentences = selectedChapters.flatMap((ch) => splitSentences(ch.content));
@@ -689,7 +693,9 @@ export async function buildImportedBookWithAssets(
               author: metadata.author,
               otherChapterSentences: otherSentences,
             },
-            generatorConfig
+            generatorConfig,
+            undefined,
+            authOptions
           );
 
     if (assets.usedFallback) fallbackCount++;

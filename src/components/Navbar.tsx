@@ -1,4 +1,18 @@
-import { BookOpen, Crown, Feather, Home, Quote, Sparkles, Target, WifiOff, X } from 'lucide-react';
+import {
+  BookOpen,
+  Cloud,
+  CloudOff,
+  Crown,
+  Feather,
+  Home,
+  Quote,
+  RefreshCw,
+  Sparkles,
+  Target,
+  WifiOff,
+  X,
+} from 'lucide-react';
+import { useAuth } from '../context/useAuth';
 import { useGame } from '../context/useGame';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import type { NavTab } from '../types/game';
@@ -15,6 +29,7 @@ const NAV_ITEMS: { id: NavTab; label: string; icon: typeof Home }[] = [
 ];
 
 export function Navbar() {
+  const { user, authMode } = useAuth();
   const {
     player,
     publicBadge,
@@ -22,10 +37,16 @@ export function Navbar() {
     setActiveTab,
     profileModalOpen,
     setProfileModalOpen,
+    syncStatus,
+    lastSyncedAt,
     toasts,
     dismissToast,
   } = useGame();
   const isOnline = useOnlineStatus();
+  const showCloudBadge = authMode === 'supabase' && Boolean(user && !user.isGuest);
+  const lastSyncLabel = lastSyncedAt
+    ? new Date(lastSyncedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    : 'Not synced yet';
 
   return (
     <>
@@ -44,7 +65,7 @@ export function Navbar() {
               <span className="block font-display text-lg font-bold tracking-tight text-stone-900 leading-tight">
                 Gambit &amp; Quill
               </span>
-              <span className="hidden text-[11px] font-medium uppercase tracking-widest text-amber-900/70 sm:block">
+              <span className="hidden text-[11px] font-medium uppercase tracking-widest text-amber-900 sm:block">
                 Literary Chess &amp; Wisdom Hub
               </span>
             </div>
@@ -75,9 +96,45 @@ export function Navbar() {
             })}
           </nav>
 
-          {/* Clickable Profile Pill + Live Ink HUD & AI/Offline Indicators */}
+          {/* Clickable Profile Pill + Live Ink HUD & AI/Offline/Sync Indicators */}
           <div className="order-2 flex items-center gap-2 md:order-3">
             <AiBrainStatusPill compact />
+            {showCloudBadge && (
+              <div
+                data-testid="cloud-sync-badge"
+                title={
+                  syncStatus === 'error'
+                    ? 'Cloud sync failed; automatic retry scheduled'
+                    : `Cloud sync (${syncStatus}) · Last synced: ${lastSyncLabel}`
+                }
+                className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-semibold shadow-xs ${
+                  syncStatus === 'error'
+                    ? 'border-rose-500/40 bg-rose-100 text-rose-900'
+                    : syncStatus === 'syncing'
+                    ? 'border-amber-500/40 bg-amber-100 text-amber-900'
+                    : syncStatus === 'offline'
+                    ? 'border-stone-400/40 bg-stone-100 text-stone-700'
+                    : 'border-emerald-500/35 bg-emerald-100/80 text-emerald-900'
+                }`}
+              >
+                {syncStatus === 'error' || syncStatus === 'offline' ? (
+                  <CloudOff className="h-3 w-3" />
+                ) : syncStatus === 'syncing' ? (
+                  <RefreshCw className="h-3 w-3 animate-spin" />
+                ) : (
+                  <Cloud className="h-3 w-3" />
+                )}
+                <span className="hidden sm:inline">
+                  {syncStatus === 'error'
+                    ? 'Sync retrying'
+                    : syncStatus === 'syncing'
+                    ? 'Syncing'
+                    : syncStatus === 'offline'
+                    ? 'Sync paused'
+                    : 'Synced'}
+                </span>
+              </div>
+            )}
             {!isOnline && (
               <div
                 data-testid="offline-badge"

@@ -67,11 +67,14 @@ export interface MultiplayerGameState {
   pendingDrawOfferFrom?: 'w' | 'b' | null;
   pendingTakebackFrom?: 'w' | 'b' | null;
   pendingRematchFrom?: 'w' | 'b' | null;
+  opponentReconnecting?: boolean;
 }
 
 export type WireMessage =
-  | { type: 'HELLO'; guestProfile: PublicPlayerBadge }
-  | { type: 'START_GAME'; state: MultiplayerGameState }
+  | { type: 'HELLO'; guestProfile: PublicPlayerBadge; reconnectToken?: string }
+  | { type: 'SEAT_GRANTED'; reconnectToken: string }
+  | { type: 'ROOM_FULL' }
+  | { type: 'START_GAME'; state: MultiplayerGameState; pgn?: string }
   | { type: 'MOVE'; from: string; to: string; promotion?: string; clientSentAt: number }
   | {
       type: 'STATE_SYNC';

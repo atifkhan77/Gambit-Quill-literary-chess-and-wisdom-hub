@@ -11,6 +11,7 @@ import {
 import { LocalBroadcastTransport } from '../multiplayer/localTransport';
 import { generateRoomCode, parseJoinRoomCode, PeerJsTransport } from '../multiplayer/peerTransport';
 import type { MultiplayerTransport, TransportFactory } from '../multiplayer/transport';
+import { clearGuestSeatToken } from '../multiplayer/wireSchema';
 import {
   TIME_CONTROL_PRESETS,
   type ChatMessage,
@@ -21,7 +22,7 @@ import {
   type TimeControlPreset,
   type WireMessage,
 } from '../types/multiplayer';
-import { generateUuid, MIN_MULTIPLAYER_REWARD_PLIES } from '../utils/profileUtils';
+import { generateUuid } from '../utils/profileUtils';
 import {
   playCaptureSound,
   playCheckSound,
@@ -81,6 +82,14 @@ export function useMultiplayerGame() {
   const stateRef = useRef<MultiplayerGameState>(INITIAL_LOBBY_STATE);
   const isHostRef = useRef<boolean>(false);
   const roomSettingsRef = useRef<RoomSettings | null>(null);
+  const disconnectTimerRef = useRef<number | null>(null);
+
+  const clearDisconnectTimer = useCallback(() => {
+    if (disconnectTimerRef.current !== null) {
+      window.clearTimeout(disconnectTimerRef.current);
+      disconnectTimerRef.current = null;
+    }
+  }, []);
 
   const syncState = useCallback((next: MultiplayerGameState) => {
     stateRef.current = next;
@@ -119,7 +128,18 @@ export function useMultiplayerGame() {
       const plies = chessRef.current.history().length;
       const pgn = chessRef.current.pgn();
 
-      const inkAwarded = settleMultiplayerMatch({
+      syncState({
+        ...baseState,
+        status: 'ended',
+        gameOverReason: reason,
+        winner,
+        inkAwarded: 0,
+        settledNote: 'Recording match outcome...',
+        pendingDrawOfferFrom: null,
+        pendingTakebackFrom: null,
+      });
+
+      void settleMultiplayerMatch({
         matchId: baseState.matchId,
         result,
         reason,
@@ -127,32 +147,51 @@ export function useMultiplayerGame() {
         playerColor: baseState.localColor,
         pgn,
         plyCount: plies,
-      });
-
-      const settledNote =
-        plies < MIN_MULTIPLAYER_REWARD_PLIES
-          ? 'Match too short (<2 moves) — 0 Ink awarded'
-          : `+${inkAwarded} Ink Credited to Profile`;
-
-      syncState({
-        ...baseState,
-        status: 'ended',
-        gameOverReason: reason,
-        winner,
-        inkAwarded,
-        settledNote,
-        pendingDrawOfferFrom: null,
-        pendingTakebackFrom: null,
-      });
+      })
+        .then(({ inkAwarded, note }) => {
+          const latest = stateRef.current;
+          if (latest.matchId === baseState.matchId && latest.status === 'ended') {
+            syncState({
+              ...latest,
+              inkAwarded,
+              settledNote: note,
+            });
+          }
+        })
+        .catch(() => {
+          const latest = stateRef.current;
+          if (latest.matchId === baseState.matchId && latest.status === 'ended') {
+            syncState({
+              ...latest,
+              inkAwarded: 0,
+              settledNote: 'Match finished (settlement sync unavailable).',
+            });
+          }
+        });
     },
     [settleMultiplayerMatch, syncState]
   );
 
+  const handlePeerDisconnected = useCallback(() => {
+    const cur = stateRef.current;
+    if (cur.status === 'playing') {
+      syncState({ ...cur, opponentReconnecting: true });
+      clearDisconnectTimer();
+      disconnectTimerRef.current = window.setTimeout(() => {
+        const latest = stateRef.current;
+        if (latest.status === 'playing' && latest.opponentReconnecting) {
+          endAndSettleMatch(latest, latest.localColor, 'opponent_disconnected');
+        }
+      }, 8_000);
+    }
+  }, [clearDisconnectTimer, endAndSettleMatch, syncState]);
+
   const cleanupTransport = useCallback(() => {
+    clearDisconnectTimer();
     transportRef.current?.destroy();
     transportRef.current = null;
     setPingMs(null);
-  }, []);
+  }, [clearDisconnectTimer]);
 
   useEffect(() => {
     return () => {
@@ -231,7 +270,30 @@ export function useMultiplayerGame() {
       switch (msg.type) {
         case 'HELLO': {
           if (!isHostRef.current || !roomSettingsRef.current) return;
+          clearDisconnectTimer();
           const settings = roomSettingsRef.current;
+
+          // If match already underway and guest reconnected with valid seat token, resume seamlessly
+          if (s.status === 'playing' && s.matchId) {
+            const resumedHostState: MultiplayerGameState = {
+              ...s,
+              guestProfile: msg.guestProfile,
+              opponentReconnecting: false,
+            };
+            syncState(resumedHostState);
+
+            const resumedGuestState: MultiplayerGameState = {
+              ...resumedHostState,
+              localColor: resumedHostState.localColor === 'w' ? 'b' : 'w',
+            };
+            transportRef.current?.send({
+              type: 'START_GAME',
+              state: resumedGuestState,
+              pgn: chessRef.current.pgn(),
+            });
+            return;
+          }
+
           const hostColor = resolveHostColor(settings.hostColorPref);
           const now = Date.now();
           const matchId = generateUuid();
@@ -251,16 +313,33 @@ export function useMultiplayerGame() {
             ...hostPlayingState,
             localColor: hostColor === 'w' ? 'b' : 'w',
           };
-          transportRef.current?.send({ type: 'START_GAME', state: guestPlayingState });
+          transportRef.current?.send({
+            type: 'START_GAME',
+            state: guestPlayingState,
+            pgn: '',
+          });
           break;
         }
 
         case 'START_GAME': {
-          chessRef.current = new Chess();
-          setMoveHistory([]);
+          if (isHostRef.current) return; // Role guard: guests cannot initialize games
+          clearDisconnectTimer();
+          if (msg.pgn && msg.pgn.trim()) {
+            try {
+              const restored = new Chess();
+              restored.loadPgn(msg.pgn);
+              chessRef.current = restored;
+            } catch {
+              chessRef.current = new Chess(msg.state.fen);
+            }
+          } else {
+            chessRef.current = new Chess(msg.state.fen);
+          }
+          setMoveHistory(chessRef.current.history({ verbose: true }));
           syncState({
             ...msg.state,
             lastTickTimestamp: Date.now(),
+            opponentReconnecting: false,
           });
           break;
         }
@@ -292,6 +371,23 @@ export function useMultiplayerGame() {
         }
 
         case 'STATE_SYNC': {
+          if (isHostRef.current) return; // Role guard: only Host broadcasts canonical state
+          // Sanity check clocks & FEN before applying
+          if (
+            msg.whiteTimeMs < 0 ||
+            msg.blackTimeMs < 0 ||
+            !Number.isFinite(msg.whiteTimeMs) ||
+            !Number.isFinite(msg.blackTimeMs)
+          ) {
+            return;
+          }
+          let parsedCheck: Chess;
+          try {
+            parsedCheck = new Chess(msg.fen);
+          } catch {
+            return;
+          }
+
           const prevMoves = chessRef.current.history({ verbose: true });
           if (msg.fen !== chessRef.current.fen()) {
             const appliedOptimistically =
@@ -309,11 +405,11 @@ export function useMultiplayerGame() {
                 });
                 triggerSoundForMove(chessRef.current, played);
               } catch {
-                chessRef.current = new Chess(msg.fen);
+                chessRef.current = parsedCheck;
               }
             }
             if (chessRef.current.fen() !== msg.fen) {
-              chessRef.current = new Chess(msg.fen);
+              chessRef.current = parsedCheck;
             }
           }
 
@@ -399,6 +495,7 @@ export function useMultiplayerGame() {
         }
 
         case 'GAME_OVER': {
+          if (isHostRef.current) return; // Role guard: only Host settles authoritative GAME_OVER
           if (chessRef.current.fen() !== msg.fen) {
             // Preserve PGN history if FEN matches; only reset if needed
             try {
@@ -419,7 +516,7 @@ export function useMultiplayerGame() {
         }
       }
     },
-    [endAndSettleMatch, syncState, triggerSoundForMove]
+    [clearDisconnectTimer, endAndSettleMatch, syncState, triggerSoundForMove]
   );
 
   const createOnlineRoom = useCallback(
@@ -455,19 +552,14 @@ export function useMultiplayerGame() {
       transportRef.current = factory.createRoom(settings, {
         onMessage: handleIncomingMessage,
         onLatencyUpdate: setPingMs,
-        onDisconnected: () => {
-          const cur = stateRef.current;
-          if (cur.status === 'playing') {
-            endAndSettleMatch(cur, cur.localColor, 'opponent_disconnected');
-          }
-        },
+        onDisconnected: handlePeerDisconnected,
         onError: (msg) => {
           setErrorMessage(msg);
           syncState({ ...INITIAL_LOBBY_STATE });
         },
       });
     },
-    [cleanupTransport, endAndSettleMatch, handleIncomingMessage, publicBadge, syncState]
+    [cleanupTransport, handleIncomingMessage, handlePeerDisconnected, publicBadge, syncState]
   );
 
   const joinOnlineRoom = useCallback(
@@ -496,19 +588,14 @@ export function useMultiplayerGame() {
       transportRef.current = factory.joinRoom(cleanCode, publicBadge, {
         onMessage: handleIncomingMessage,
         onLatencyUpdate: setPingMs,
-        onDisconnected: () => {
-          const cur = stateRef.current;
-          if (cur.status === 'playing') {
-            endAndSettleMatch(cur, cur.localColor, 'opponent_disconnected');
-          }
-        },
+        onDisconnected: handlePeerDisconnected,
         onError: (msg) => {
           setErrorMessage(msg);
           syncState({ ...INITIAL_LOBBY_STATE });
         },
       });
     },
-    [cleanupTransport, endAndSettleMatch, handleIncomingMessage, publicBadge, syncState]
+    [cleanupTransport, handleIncomingMessage, handlePeerDisconnected, publicBadge, syncState]
   );
 
   const makeLocalMove = useCallback(
@@ -668,6 +755,10 @@ export function useMultiplayerGame() {
   }, [syncState]);
 
   const leaveRoom = useCallback(() => {
+    const activeCode = stateRef.current.roomCode;
+    if (activeCode) {
+      clearGuestSeatToken(activeCode);
+    }
     cleanupTransport();
     chessRef.current = new Chess();
     setMoveHistory([]);

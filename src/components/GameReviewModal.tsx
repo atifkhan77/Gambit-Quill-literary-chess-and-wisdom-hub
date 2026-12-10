@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useGame } from '../context/useGame';
+import { useAccessibleModal } from '../hooks/useAccessibleModal';
 import { analyzeGameHistory, type MoveClassification } from '../utils/chessAI';
 import { ChessPiece } from './ChessPieces';
 
@@ -43,6 +44,7 @@ function evalToWhitePercent(evalCp: number): number {
 }
 
 export function GameReviewModal({ moves, onClose }: GameReviewModalProps) {
+  const dialogRef = useAccessibleModal({ onClose });
   const { activeTheme } = useGame();
   const review = useMemo(() => analyzeGameHistory(moves), [moves]);
 
@@ -58,7 +60,13 @@ export function GameReviewModal({ moves, onClose }: GameReviewModalProps) {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-stone-950/70 p-4 backdrop-blur-xs">
-      <div className="relative max-h-[92vh] w-full max-w-4xl overflow-y-auto rounded-3xl border border-amber-900/20 bg-[#fffcf5] p-6 shadow-2xl sm:p-8">
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Game Review"
+        className="relative max-h-[92vh] w-full max-w-4xl overflow-y-auto rounded-3xl border border-amber-900/20 bg-[#fffcf5] p-6 shadow-2xl sm:p-8"
+      >
         <button
           type="button"
           onClick={onClose}
@@ -158,7 +166,7 @@ export function GameReviewModal({ moves, onClose }: GameReviewModalProps) {
                 data-testid="black-accuracy"
                 className="rounded-2xl border border-stone-200 bg-stone-900 p-4 text-amber-50 shadow-xs"
               >
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-amber-200/75">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-amber-200">
                   Black Accuracy
                 </span>
                 <p className="mt-1 font-display text-2xl font-bold text-white">

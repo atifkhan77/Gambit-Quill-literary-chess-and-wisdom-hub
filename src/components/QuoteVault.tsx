@@ -139,7 +139,7 @@ export function QuoteVault() {
                     </div>
                     <p
                       aria-hidden="true"
-                      className="mt-4 select-none font-serif text-base italic leading-relaxed text-stone-400 blur-[4px]"
+                      className="mt-4 select-none font-serif text-base italic leading-relaxed text-stone-600 blur-[4px]"
                     >
                       “{quote.text}”
                     </p>

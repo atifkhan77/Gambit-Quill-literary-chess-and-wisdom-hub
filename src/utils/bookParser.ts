@@ -1,17 +1,8 @@
-import JSZip from 'jszip';
-import mammoth from 'mammoth';
-import * as pdfjsLib from 'pdfjs-dist';
 import type { Chapter } from '../types/game';
 
 export const MAX_BOOK_FILE_BYTES = 50 * 1024 * 1024; // 50 MB
 export const MAX_CHAPTERS_PER_BOOK = 80;
 export const MIN_INK_WORD_COUNT = 150;
-
-// Configure PDF.js worker locally for 100% offline/client-side parsing
-pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
-  'pdfjs-dist/build/pdf.worker.min.mjs',
-  import.meta.url
-).toString();
 
 export function isChapterEligibleForInk(chapter?: Pick<Chapter, 'content' | 'wordCount'>): boolean {
   if (!chapter) return true;
@@ -259,6 +250,13 @@ export async function parsePdf(
     throw new Error('File exceeds the 50 MB upload limit.');
   }
 
+  onProgress?.('Loading PDF parser...');
+  const pdfjsLib = await import('pdfjs-dist');
+  pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
+    'pdfjs-dist/build/pdf.worker.min.mjs',
+    import.meta.url
+  ).toString();
+
   onProgress?.('Loading PDF document...');
   const buffer = await file.arrayBuffer();
   const loadingTask = pdfjsLib.getDocument({ data: new Uint8Array(buffer) });
@@ -386,6 +384,8 @@ export async function parseDocx(
   }
 
   onProgress?.('Extracting DOCX document...');
+  const mammothMod = await import('mammoth');
+  const mammoth = mammothMod.default ?? mammothMod;
   const arrayBuffer = await file.arrayBuffer();
   const mammothInput =
     typeof Buffer !== 'undefined'
@@ -493,8 +493,15 @@ export async function parseEpub(
   }
 
   onProgress?.('Extracting EPUB archive...');
+  const JSZipMod = await import('jszip');
+  const JSZip = JSZipMod.default ?? JSZipMod;
   const buffer = await file.arrayBuffer();
   const zip = await JSZip.loadAsync(buffer);
+
+  if (zip.file('META-INF/encryption.xml') || zip.file('META-INF/rights.xml')) {
+    throw new Error('This EPUB appears to be DRM-protected or encrypted and cannot be read.');
+  }
+
   const parser = new DOMParser();
 
   const containerFile = zip.file('META-INF/container.xml');

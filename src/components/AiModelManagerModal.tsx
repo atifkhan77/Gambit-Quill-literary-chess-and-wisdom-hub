@@ -19,7 +19,10 @@ import {
   WEBLLM_MODELS,
   type AiCapabilityStatus,
 } from '../ai/aiEngine';
+import { GEMINI_MODEL, readGeminiKey, writeGeminiKey } from '../ai/geminiKeyStore';
+import { useAuth } from '../context/useAuth';
 import { useGame } from '../context/useGame';
+import { useAccessibleModal } from '../hooks/useAccessibleModal';
 import type { AiEngineMode, WebLlmModelId } from '../types/game';
 
 interface AiModelManagerModalProps {
@@ -27,9 +30,13 @@ interface AiModelManagerModalProps {
 }
 
 export function AiModelManagerModal({ onClose }: AiModelManagerModalProps) {
+  const dialogRef = useAccessibleModal({ onClose });
+  const { user } = useAuth();
+  const keyUserId = user?.id ?? 'default';
   const { player, updateGeneratorConfig, pushToast } = useGame();
   const config = player.generatorConfig;
 
+  const initialKeyState = readGeminiKey(keyUserId);
   const [capabilities, setCapabilities] = useState<AiCapabilityStatus | null>(null);
   const [downloading, setDownloading] = useState(false);
   const [downloadProgress, setDownloadProgress] = useState<{
@@ -37,20 +44,41 @@ export function AiModelManagerModal({ onClose }: AiModelManagerModalProps) {
     text: string;
   } | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [geminiDraft, setGeminiDraft] = useState(config.geminiApiKey ?? '');
+  const [geminiDraft, setGeminiDraft] = useState(initialKeyState.apiKey);
+  const [rememberKey, setRememberKey] = useState(initialKeyState.rememberOnDevice);
+  const [storageInfo, setStorageInfo] = useState<{
+    usageMb: number;
+    quotaMb: number;
+    persisted: boolean;
+  } | null>(null);
 
   useEffect(() => {
     let active = true;
-    void detectAiCapabilities(config).then((caps) => {
+    void detectAiCapabilities(config, keyUserId).then((caps) => {
       if (active) setCapabilities(caps);
     });
+    if (typeof navigator !== 'undefined' && navigator.storage?.estimate) {
+      void Promise.all([
+        navigator.storage.estimate(),
+        navigator.storage.persisted ? navigator.storage.persisted() : Promise.resolve(false),
+      ])
+        .then(([estimate, persisted]) => {
+          if (!active) return;
+          const usageMb = Math.round(((estimate.usage ?? 0) / (1024 * 1024)) * 10) / 10;
+          const quotaMb = Math.round(((estimate.quota ?? 0) / (1024 * 1024)) * 10) / 10;
+          setStorageInfo({ usageMb, quotaMb, persisted });
+        })
+        .catch(() => {
+          // Ignore estimate errors in restricted contexts
+        });
+    }
     return () => {
       active = false;
     };
-  }, [config]);
+  }, [config, keyUserId]);
 
   const refreshCapabilities = async () => {
-    const caps = await detectAiCapabilities(config);
+    const caps = await detectAiCapabilities(config, keyUserId);
     setCapabilities(caps);
   };
 
@@ -66,12 +94,19 @@ export function AiModelManagerModal({ onClose }: AiModelManagerModalProps) {
 
   const handleSaveGeminiKey = () => {
     const cleaned = geminiDraft.trim();
-    updateGeneratorConfig({
-      ...config,
-      geminiApiKey: cleaned,
-      mode: cleaned && config.mode === 'semantic' ? 'auto' : config.mode,
-    });
-    pushToast(cleaned ? 'Gemini API key saved locally.' : 'Gemini API key cleared.', 'info');
+    writeGeminiKey(keyUserId, cleaned, rememberKey);
+    if (cleaned && config.mode === 'semantic') {
+      updateGeneratorConfig({ ...config, mode: 'auto' });
+    }
+    void refreshCapabilities();
+    pushToast(
+      cleaned
+        ? rememberKey
+          ? 'Gemini API key saved on this device.'
+          : 'Gemini API key saved for this browser session.'
+        : 'Gemini API key cleared.',
+      'info'
+    );
   };
 
   const handleDownloadModel = async () => {
@@ -111,6 +146,7 @@ export function AiModelManagerModal({ onClose }: AiModelManagerModalProps) {
 
   const modalContent = (
     <div
+      ref={dialogRef}
       className="fixed inset-0 z-50 flex items-center justify-center bg-stone-950/75 backdrop-blur-sm p-4 overflow-y-auto"
       role="dialog"
       aria-modal="true"
@@ -197,7 +233,7 @@ export function AiModelManagerModal({ onClose }: AiModelManagerModalProps) {
                   {
                     id: 'gemini_api',
                     title: 'Gemini Cloud Structured API',
-                    desc: 'Instant (<2s) schema-enforced gemini-2.5-flash',
+                    desc: `Instant (<2s) schema-enforced ${GEMINI_MODEL}`,
                     icon: Zap,
                   },
                   {
@@ -344,6 +380,17 @@ export function AiModelManagerModal({ onClose }: AiModelManagerModalProps) {
                 Clear Cached Model
               </button>
             </div>
+
+            {storageInfo && (
+              <p
+                data-testid="storage-quota-readout"
+                className="mt-2.5 text-[11px] text-stone-500"
+              >
+                Browser Storage: {storageInfo.usageMb} MB used
+                {storageInfo.quotaMb > 0 ? ` of ${(storageInfo.quotaMb / 1024).toFixed(1)} GB quota` : ''}
+                {storageInfo.persisted ? ' · Persistent storage granted' : ''}
+              </p>
+            )}
           </div>
 
           {/* Option B: Free Google AI Studio Key */}
@@ -355,8 +402,8 @@ export function AiModelManagerModal({ onClose }: AiModelManagerModalProps) {
               </h3>
             </div>
             <p className="mt-1 text-xs text-stone-600">
-              Stored locally in your browser profile for instant Gemini 2.5 Flash structured JSON
-              quizzes and Socratic tutoring.
+              Stored only in this browser ({rememberKey ? 'localStorage' : 'sessionStorage'}). Create
+              a key restricted to the Generative Language API in Google AI Studio.
             </p>
 
             <div className="mt-3 flex flex-col gap-2 sm:flex-row">
@@ -377,6 +424,19 @@ export function AiModelManagerModal({ onClose }: AiModelManagerModalProps) {
                 Save Key
               </button>
             </div>
+            <label className="mt-2.5 flex items-center gap-2 text-xs text-stone-700 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={rememberKey}
+                onChange={(e) => {
+                  const checked = e.target.checked;
+                  setRememberKey(checked);
+                  writeGeminiKey(keyUserId, geminiDraft, checked);
+                }}
+                className="rounded border-stone-300 text-amber-700"
+              />
+              <span>Remember on this device (off = session only)</span>
+            </label>
           </div>
         </div>
 

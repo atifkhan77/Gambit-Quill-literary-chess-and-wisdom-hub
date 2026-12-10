@@ -26,20 +26,31 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useGame } from '../context/useGame';
 import { LITERARY_PERSONAS } from '../data/personasData';
 import { BOARD_THEMES, QUOTES } from '../data/seedData';
 import type { LiteraryPersona, PersonaDialogueTrigger } from '../types/game';
+import { generateUuid } from '../utils/profileUtils';
 import {
   detectActiveOpening,
   evaluateBoard,
   getBestMove,
   getBookMove,
 } from '../utils/chessAI';
+import {
+  focusBoardSquare,
+  formatLiveMoveAnnouncement,
+  formatSquareAriaLabel,
+  getNextSquareFromKey,
+} from '../utils/chessA11y';
 import { ChessPiece } from './ChessPieces';
 import { GameReviewModal } from './GameReviewModal';
-import { MultiplayerArena } from './MultiplayerArena';
+import { SanMoveInput } from './SanMoveInput';
+
+const MultiplayerArena = lazy(() =>
+  import('./MultiplayerArena').then((m) => ({ default: m.MultiplayerArena }))
+);
 
 const FILES = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'] as const;
 const RANKS = ['8', '7', '6', '5', '4', '3', '2', '1'] as const;
@@ -93,6 +104,8 @@ export function ChessArena() {
   const [flipped, setFlipped] = useState<boolean>(false);
 
   const [selectedSquare, setSelectedSquare] = useState<Square | null>(null);
+  const [focusedSq, setFocusedSq] = useState<Square>('e2');
+  const boardContainerRef = useRef<HTMLDivElement | null>(null);
   const [draggedFrom, setDraggedFrom] = useState<Square | null>(null);
   const [lastMove, setLastMove] = useState<{ from: Square; to: Square } | null>(null);
   const [hintMove, setHintMove] = useState<{ from: Square; to: Square; san: string } | null>(null);
@@ -111,6 +124,7 @@ export function ChessArena() {
   );
 
   const resultRecordedRef = useRef<boolean>(false);
+  const matchRefIdRef = useRef<string>(generateUuid());
   const aiTimerRef = useRef<number | null>(null);
 
   const clearAITimer = useCallback(() => {
@@ -221,7 +235,8 @@ export function ChessArena() {
       const { inkEarned, unlockedQuoteIds } = recordChessResult(
         outcome,
         mode === 'ai' ? 'ai' : 'pass-and-play',
-        personaForVoice.id
+        personaForVoice.id,
+        matchRefIdRef.current
       );
       const quotePool = allQuotes.length > 0 ? allQuotes : QUOTES;
       const pickedQuote = quotePool[Math.floor(Math.random() * quotePool.length)];
@@ -376,6 +391,7 @@ export function ChessArena() {
       }
       gameRef.current = new Chess();
       resultRecordedRef.current = false;
+      matchRefIdRef.current = generateUuid();
       setFen(gameRef.current.fen());
       setMoveHistory([]);
       setSelectedSquare(null);
@@ -396,9 +412,9 @@ export function ChessArena() {
     [activePersona, clearAITimer, mode, playerColor, speak]
   );
 
-  const handleSelectOrUnlockPersona = (persona: LiteraryPersona) => {
+  const handleSelectOrUnlockPersona = async (persona: LiteraryPersona) => {
     const alreadyUnlocked = player.unlockedPersonaIds.includes(persona.id);
-    const ok = unlockAndSelectPersona(persona.id);
+    const ok = await unlockAndSelectPersona(persona.id);
     if (!ok) return;
     if (alreadyUnlocked || persona.id !== activePersona.id) {
       startNewGame('ai', playerColor, persona);
@@ -513,7 +529,7 @@ export function ChessArena() {
   };
 
   // Tactical Hint Power-Up (15 Ink)
-  const handleUseHint = () => {
+  const handleUseHint = async () => {
     if (isAIThinking || chessSnapshot.isGameOver) return;
     if (mode === 'ai' && chessSnapshot.turn !== playerColor) return;
 
@@ -525,7 +541,8 @@ export function ChessArena() {
     const best = getBestMove(gameRef.current.fen(), 3, false);
     if (!best) return;
 
-    if (!spendInk(15, 'Tactical Hint')) return;
+    const paid = await spendInk(15, 'Tactical Hint', 'consumable:hint');
+    if (!paid) return;
 
     setHintMove({
       from: best.from as Square,
@@ -547,9 +564,10 @@ export function ChessArena() {
     return chessSnapshot.history.length >= 1;
   }, [chessSnapshot.history.length, chessSnapshot.isGameOver, isAIThinking, mode]);
 
-  const handleUndoMove = () => {
+  const handleUndoMove = async () => {
     if (!canUndo) return;
-    if (!spendInk(10, 'Undo Last Move')) return;
+    const paid = await spendInk(10, 'Undo Last Move', 'consumable:undo');
+    if (!paid) return;
 
     const g = gameRef.current;
     if (mode === 'ai') {
@@ -656,13 +674,21 @@ export function ChessArena() {
       </div>
 
       {mode === 'online' ? (
-        <MultiplayerArena
-          initialJoinCode={pendingJoinRoomCode}
-          onSwitchOfflineMode={(target) => {
-            clearPendingJoinRoomCode();
-            startNewGame(target, 'w', activePersona);
-          }}
-        />
+        <Suspense
+          fallback={
+            <div className="mx-auto max-w-xl rounded-2xl border border-stone-200 bg-white p-8 text-center text-sm text-stone-600">
+              Loading multiplayer arena...
+            </div>
+          }
+        >
+          <MultiplayerArena
+            initialJoinCode={pendingJoinRoomCode}
+            onSwitchOfflineMode={(target) => {
+              clearPendingJoinRoomCode();
+              startNewGame(target, 'w', activePersona);
+            }}
+          />
+        </Suspense>
       ) : (
       <>
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_370px] xl:grid-cols-[minmax(0,1fr)_400px]">
@@ -766,6 +792,9 @@ export function ChessArena() {
 
           {/* 8x8 Chessboard */}
           <div
+            ref={boardContainerRef}
+            role="group"
+            aria-label="Chess board"
             className="relative w-full max-w-[580px] aspect-square select-none overflow-hidden rounded-2xl border-[6px] shadow-2xl"
             style={{ borderColor: activeTheme.borderColor }}
           >
@@ -791,14 +820,27 @@ export function ChessArena() {
                   return (
                     <div
                       key={sq}
+                      data-square={sq}
                       role="button"
-                      tabIndex={0}
-                      aria-label={`Square ${sq}${piece ? ` ${piece.color === 'w' ? 'White' : 'Black'} ${piece.type}` : ''}`}
+                      tabIndex={focusedSq === sq ? 0 : -1}
+                      aria-label={formatSquareAriaLabel('Square', sq, piece, {
+                        selected: isSelected,
+                        legalTarget: isLegalTarget,
+                        isCheck: isCheckSq,
+                      })}
+                      onFocus={() => setFocusedSq(sq)}
                       onClick={() => handleSquareClick(sq)}
                       onKeyDown={(e) => {
                         if (e.key === 'Enter' || e.key === ' ') {
                           e.preventDefault();
                           handleSquareClick(sq);
+                          return;
+                        }
+                        const nextSq = getNextSquareFromKey(sq, e.key, flipped);
+                        if (nextSq) {
+                          e.preventDefault();
+                          setFocusedSq(nextSq);
+                          focusBoardSquare(boardContainerRef.current, nextSq);
                         }
                       }}
                       onDragOver={(e) => {
@@ -969,6 +1011,27 @@ export function ChessArena() {
               </div>
             </div>
           )}
+
+          <div className="sr-only" aria-live="polite" data-testid="chess-live-announcer">
+            {formatLiveMoveAnnouncement(
+              chessSnapshot.history[chessSnapshot.history.length - 1],
+              {
+                inCheck: chessSnapshot.inCheck,
+                isCheckmate: chessSnapshot.isCheckmate,
+                isDraw: chessSnapshot.isDraw,
+              }
+            )}
+          </div>
+
+          <SanMoveInput
+            fen={fen}
+            disabled={
+              isAIThinking ||
+              chessSnapshot.isGameOver ||
+              (mode === 'ai' && chessSnapshot.turn !== playerColor)
+            }
+            onSubmitMove={(from, to, promo) => attemptMove(from, to, promo)}
+          />
         </div>
 
         {/* Right: Controls, Personas, Power-Ups, Themes & Move Log */}
@@ -1205,7 +1268,7 @@ export function ChessArena() {
                   <button
                     key={theme.id}
                     type="button"
-                    onClick={() => unlockAndSelectTheme(theme.id)}
+                    onClick={() => void unlockAndSelectTheme(theme.id)}
                     className={`flex items-center gap-2 rounded-xl border p-2 text-left transition cursor-pointer ${
                       active
                         ? 'border-amber-700 bg-amber-50/70'
@@ -1274,7 +1337,7 @@ export function ChessArena() {
               </div>
             </div>
             {movePairs.length === 0 ? (
-              <p className="py-4 text-center font-serif text-xs italic text-stone-400">
+              <p className="py-4 text-center font-serif text-xs italic text-stone-500">
                 Make your opening move to record notation.
               </p>
             ) : (
@@ -1282,7 +1345,7 @@ export function ChessArena() {
                 <div className="grid grid-cols-[32px_1fr_1fr] gap-y-1 font-mono">
                   {movePairs.map((pair) => (
                     <div key={pair.moveNumber} className="contents">
-                      <span className="text-stone-400">{pair.moveNumber}.</span>
+                      <span className="text-stone-500">{pair.moveNumber}.</span>
                       <span className="font-semibold text-stone-800">{pair.white}</span>
                       <span className="font-semibold text-stone-600">{pair.black ?? ''}</span>
                     </div>

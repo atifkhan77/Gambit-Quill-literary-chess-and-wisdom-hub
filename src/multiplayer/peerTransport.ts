@@ -1,6 +1,14 @@
-import Peer, { type DataConnection } from 'peerjs';
+import Peer, { type DataConnection, type PeerJSOption } from 'peerjs';
 import type { PublicPlayerBadge, RoomSettings, WireMessage } from '../types/multiplayer';
 import type { MultiplayerTransport, TransportCallbacks } from './transport';
+import {
+  createSlidingRateLimiter,
+  isAllowedGuestToHostMessage,
+  isAllowedHostToGuestMessage,
+  parseWireMessage,
+  readGuestSeatToken,
+  saveGuestSeatToken,
+} from './wireSchema';
 
 // Unambiguous uppercase characters (excludes 0/O and 1/I)
 export const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -25,7 +33,11 @@ export function parseJoinRoomCode(rawInput: string): string {
     if (trimmed.includes('http://') || trimmed.includes('https://') || trimmed.includes('?')) {
       const url = trimmed.startsWith('http')
         ? new URL(trimmed)
-        : new URL(trimmed.startsWith('?') ? `https://example.com/${trimmed}` : `https://example.com/?${trimmed}`);
+        : new URL(
+            trimmed.startsWith('?')
+              ? `https://example.com/${trimmed}`
+              : `https://example.com/?${trimmed}`
+          );
       const joinParam = url.searchParams.get('join') ?? url.searchParams.get('room');
       if (joinParam) {
         return joinParam.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
@@ -41,6 +53,51 @@ export function parseJoinRoomCode(rawInput: string): string {
 export function getInviteLink(roomCode: string): string {
   if (typeof window === 'undefined') return `?join=${roomCode}`;
   return `${window.location.origin}${window.location.pathname}?join=${roomCode}`;
+}
+
+export async function getPeerOptions(): Promise<PeerJSOption> {
+  const iceServers: RTCIceServer[] = [{ urls: 'stun:stun.l.google.com:19302' }];
+  const turnUrl = (import.meta.env?.VITE_TURN_CREDENTIALS_URL as string | undefined)?.trim();
+
+  if (turnUrl) {
+    try {
+      const res = await fetch(turnUrl);
+      if (res.ok) {
+        const data = (await res.json()) as
+          | { iceServers?: RTCIceServer[] }
+          | RTCIceServer[];
+        const servers = Array.isArray(data) ? data : data?.iceServers;
+        if (Array.isArray(servers) && servers.length > 0) {
+          iceServers.push(...servers);
+        }
+      }
+    } catch {
+      // STUN-only fallback if TURN credentials fetch fails
+    }
+  }
+
+  const forceRelay =
+    typeof window !== 'undefined' &&
+    new URLSearchParams(window.location.search).get('relay') === '1';
+
+  const host = (import.meta.env?.VITE_PEER_SERVER_HOST as string | undefined)?.trim();
+  const portRaw = (import.meta.env?.VITE_PEER_SERVER_PORT as string | undefined)?.trim();
+  const path = (import.meta.env?.VITE_PEER_SERVER_PATH as string | undefined)?.trim();
+
+  const opts: PeerJSOption = {
+    config: {
+      iceServers,
+      ...(forceRelay ? { iceTransportPolicy: 'relay' } : {}),
+    },
+  };
+
+  if (host) {
+    opts.host = host;
+    if (portRaw) opts.port = Number(portRaw);
+    if (path) opts.path = path;
+  }
+
+  return opts;
 }
 
 function attachHeartbeat(conn: DataConnection): () => void {
@@ -62,76 +119,145 @@ export function createRoom(
   callbacks: TransportCallbacks
 ): MultiplayerTransport {
   const peerId = `${ROOM_PEER_PREFIX}${settings.roomCode.toUpperCase()}`;
-  const peer = new Peer(peerId);
+  let peer: Peer | null = null;
   let activeConn: DataConnection | null = null;
+  let seatToken: string | null = null;
   let stopHeartbeat: (() => void) | null = null;
   let destroyed = false;
+  const rateLimiter = createSlidingRateLimiter();
 
-  peer.on('open', () => {
-    if (!destroyed) callbacks.onReady?.();
-  });
+  void (async () => {
+    const opts = await getPeerOptions();
+    if (destroyed) return;
 
-  peer.on('connection', (conn) => {
-    if (destroyed) {
-      conn.close();
-      return;
-    }
+    peer = new Peer(peerId, opts);
 
-    // Replace stale connection if needed
-    if (activeConn && activeConn.open) {
-      activeConn.close();
-    }
-    stopHeartbeat?.();
-
-    activeConn = conn;
-
-    conn.on('open', () => {
-      if (destroyed) return;
-      callbacks.onPeerConnected?.();
-      stopHeartbeat = attachHeartbeat(conn);
+    peer.on('open', () => {
+      if (!destroyed) callbacks.onReady?.();
     });
 
-    conn.on('data', (raw) => {
-      if (destroyed) return;
-      const msg = raw as WireMessage;
-      if (!msg || typeof msg.type !== 'string') return;
+    peer.on('connection', (conn) => {
+      if (destroyed) {
+        conn.close();
+        return;
+      }
 
-      if (msg.type === 'PING') {
-        if (conn.open) {
-          conn.send({ type: 'PONG', ts: msg.ts } satisfies WireMessage);
+      const connKey = `${conn.peer}-${Math.random().toString(36).slice(2, 7)}`;
+
+      conn.on('data', (raw) => {
+        if (destroyed) return;
+
+        if (!rateLimiter.allowMessage(connKey)) {
+          try {
+            conn.close();
+          } catch {
+            // ignore
+          }
+          if (conn === activeConn) {
+            callbacks.onError?.('Peer disconnected due to message flood rate limit.');
+          }
+          return;
         }
-        return;
-      }
-      if (msg.type === 'PONG') {
-        callbacks.onLatencyUpdate?.(Math.max(1, Date.now() - msg.ts));
-        return;
-      }
 
-      callbacks.onMessage(msg);
+        const msg = parseWireMessage(raw);
+        if (!msg || !isAllowedGuestToHostMessage(msg.type)) {
+          return;
+        }
+
+        if (msg.type === 'HELLO') {
+          const seatTaken = Boolean(activeConn && activeConn.open && activeConn !== conn);
+          const isReconnect = Boolean(
+            seatToken !== null && msg.reconnectToken && msg.reconnectToken === seatToken
+          );
+
+          if (seatTaken && !isReconnect) {
+            try {
+              conn.send({ type: 'ROOM_FULL' } satisfies WireMessage);
+            } catch {
+              // ignore
+            }
+            window.setTimeout(() => {
+              try {
+                conn.close();
+              } catch {
+                // ignore
+              }
+            }, 100);
+            return;
+          }
+
+          if (activeConn && activeConn !== conn) {
+            stopHeartbeat?.();
+            try {
+              activeConn.close();
+            } catch {
+              // ignore
+            }
+          }
+
+          activeConn = conn;
+          if (!seatToken) {
+            seatToken = crypto.randomUUID();
+          }
+          try {
+            conn.send({ type: 'SEAT_GRANTED', reconnectToken: seatToken } satisfies WireMessage);
+          } catch {
+            // ignore
+          }
+          stopHeartbeat?.();
+          stopHeartbeat = attachHeartbeat(conn);
+          callbacks.onPeerConnected?.();
+          callbacks.onMessage(msg);
+          return;
+        }
+
+        // Ignore non-HELLO traffic from unseated or usurping connections
+        if (conn !== activeConn) {
+          return;
+        }
+
+        if (msg.type === 'PING') {
+          if (conn.open) {
+            conn.send({ type: 'PONG', ts: msg.ts } satisfies WireMessage);
+          }
+          return;
+        }
+        if (msg.type === 'PONG') {
+          callbacks.onLatencyUpdate?.(Math.max(1, Date.now() - msg.ts));
+          return;
+        }
+
+        callbacks.onMessage(msg);
+      });
+
+      conn.on('close', () => {
+        rateLimiter.clear(connKey);
+        if (conn !== activeConn) return;
+        activeConn = null;
+        stopHeartbeat?.();
+        stopHeartbeat = null;
+        if (!destroyed) callbacks.onDisconnected?.();
+      });
+
+      conn.on('error', (err) => {
+        rateLimiter.clear(connKey);
+        if (conn !== activeConn) return;
+        if (!destroyed) {
+          callbacks.onError?.(err.message || 'Peer connection error.');
+        }
+      });
     });
 
-    conn.on('close', () => {
-      stopHeartbeat?.();
-      stopHeartbeat = null;
-      if (!destroyed) callbacks.onDisconnected?.();
-    });
-
-    conn.on('error', (err) => {
+    peer.on('error', (err) => {
       if (!destroyed) {
-        callbacks.onError?.(err.message || 'Peer connection error.');
+        callbacks.onError?.(
+          err.type === 'unavailable-id'
+            ? 'Room code is already in use. Please generate a new room.'
+            : err.message || 'Could not initialize WebRTC room.'
+        );
       }
     });
-  });
-
-  peer.on('error', (err) => {
-    if (!destroyed) {
-      callbacks.onError?.(
-        err.type === 'unavailable-id'
-          ? 'Room code is already in use. Please generate a new room.'
-          : err.message || 'Could not initialize WebRTC room.'
-      );
-    }
-  });
+  })();
 
   return {
     send: (message: WireMessage) => {
@@ -150,7 +276,7 @@ export function createRoom(
         // ignore
       }
       try {
-        peer.destroy();
+        peer?.destroy();
       } catch {
         // ignore
       }
@@ -165,84 +291,127 @@ export function joinRoom(
 ): MultiplayerTransport {
   const cleanCode = parseJoinRoomCode(rawRoomCode);
   const targetPeerId = `${ROOM_PEER_PREFIX}${cleanCode}`;
-  const peer = new Peer();
+  let peer: Peer | null = null;
   let conn: DataConnection | null = null;
   let stopHeartbeat: (() => void) | null = null;
   let destroyed = false;
   let connected = false;
+  const rateLimiter = createSlidingRateLimiter();
 
   const timeoutId = window.setTimeout(() => {
     if (!connected && !destroyed) {
       callbacks.onError?.(
-        `Connection timed out after 12s. Verify room "${cleanCode}" exists and the host tab is open.`
+        "Couldn't connect. You or your opponent may be on a restricted network."
       );
       try {
         conn?.close();
-        peer.destroy();
+        peer?.destroy();
       } catch {
         // ignore
       }
     }
-  }, 12_000);
+  }, 15_000);
 
-  peer.on('open', () => {
+  void (async () => {
+    const opts = await getPeerOptions();
     if (destroyed) return;
-    callbacks.onReady?.();
-    conn = peer.connect(targetPeerId, { reliable: true });
 
-    conn.on('open', () => {
-      if (destroyed || !conn) return;
-      connected = true;
-      window.clearTimeout(timeoutId);
-      callbacks.onPeerConnected?.();
-      conn.send({ type: 'HELLO', guestProfile } satisfies WireMessage);
-      stopHeartbeat = attachHeartbeat(conn);
-    });
+    peer = new Peer(opts);
 
-    conn.on('data', (raw) => {
-      if (destroyed || !conn) return;
-      const msg = raw as WireMessage;
-      if (!msg || typeof msg.type !== 'string') return;
+    peer.on('open', () => {
+      if (destroyed || !peer) return;
+      callbacks.onReady?.();
+      conn = peer.connect(targetPeerId, { reliable: true });
 
-      if (msg.type === 'PING') {
-        if (conn.open) {
-          conn.send({ type: 'PONG', ts: msg.ts } satisfies WireMessage);
+      conn.on('open', () => {
+        if (destroyed || !conn) return;
+        connected = true;
+        window.clearTimeout(timeoutId);
+        callbacks.onPeerConnected?.();
+        const existingToken = readGuestSeatToken(cleanCode);
+        conn.send({
+          type: 'HELLO',
+          guestProfile,
+          ...(existingToken ? { reconnectToken: existingToken } : {}),
+        } satisfies WireMessage);
+        stopHeartbeat = attachHeartbeat(conn);
+      });
+
+      conn.on('data', (raw) => {
+        if (destroyed || !conn) return;
+
+        if (!rateLimiter.allowMessage(targetPeerId)) {
+          conn.close();
+          callbacks.onError?.('Disconnected: host exceeded message rate limit.');
+          return;
         }
-        return;
-      }
-      if (msg.type === 'PONG') {
-        callbacks.onLatencyUpdate?.(Math.max(1, Date.now() - msg.ts));
-        return;
-      }
 
-      callbacks.onMessage(msg);
+        const msg = parseWireMessage(raw);
+        if (!msg || !isAllowedHostToGuestMessage(msg.type)) {
+          return;
+        }
+
+        if (msg.type === 'SEAT_GRANTED') {
+          saveGuestSeatToken(cleanCode, msg.reconnectToken);
+          return;
+        }
+
+        if (msg.type === 'ROOM_FULL') {
+          destroyed = true;
+          window.clearTimeout(timeoutId);
+          stopHeartbeat?.();
+          try {
+            conn.close();
+            peer?.destroy();
+          } catch {
+            // ignore
+          }
+          callbacks.onError?.('Room is full. Another player already occupies the seat.');
+          return;
+        }
+
+        if (msg.type === 'PING') {
+          if (conn.open) {
+            conn.send({ type: 'PONG', ts: msg.ts } satisfies WireMessage);
+          }
+          return;
+        }
+        if (msg.type === 'PONG') {
+          callbacks.onLatencyUpdate?.(Math.max(1, Date.now() - msg.ts));
+          return;
+        }
+
+        callbacks.onMessage(msg);
+      });
+
+      conn.on('close', () => {
+        rateLimiter.clear(targetPeerId);
+        window.clearTimeout(timeoutId);
+        stopHeartbeat?.();
+        stopHeartbeat = null;
+        if (!destroyed) callbacks.onDisconnected?.();
+      });
+
+      conn.on('error', (err) => {
+        rateLimiter.clear(targetPeerId);
+        window.clearTimeout(timeoutId);
+        if (!destroyed) {
+          callbacks.onError?.(err.message || 'Connection error.');
+        }
+      });
     });
 
-    conn.on('close', () => {
-      window.clearTimeout(timeoutId);
-      stopHeartbeat?.();
-      stopHeartbeat = null;
-      if (!destroyed) callbacks.onDisconnected?.();
-    });
-
-    conn.on('error', (err) => {
+    peer.on('error', (err) => {
       window.clearTimeout(timeoutId);
       if (!destroyed) {
-        callbacks.onError?.(err.message || 'Connection error.');
+        callbacks.onError?.(
+          err.type === 'peer-unavailable'
+            ? `Room "${cleanCode}" was not found. Ask your friend for a fresh code.`
+            : err.message || 'Could not reach room.'
+        );
       }
     });
-  });
-
-  peer.on('error', (err) => {
-    window.clearTimeout(timeoutId);
-    if (!destroyed) {
-      callbacks.onError?.(
-        err.type === 'peer-unavailable'
-          ? `Room "${cleanCode}" was not found. Ask your friend for a fresh code.`
-          : err.message || 'Could not reach room.'
-      );
-    }
-  });
+  })();
 
   return {
     send: (message: WireMessage) => {
@@ -262,7 +431,7 @@ export function joinRoom(
         // ignore
       }
       try {
-        peer.destroy();
+        peer?.destroy();
       } catch {
         // ignore
       }

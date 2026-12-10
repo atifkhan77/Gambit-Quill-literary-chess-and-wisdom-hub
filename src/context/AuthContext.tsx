@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { supabase } from '../lib/supabaseClient';
 import type { AuthUser, AvatarId } from '../types/game';
+import { hashPassword, verifyPassword } from '../utils/passwordCrypto';
 import { generateUuid } from '../utils/profileUtils';
 import { AuthContext, type AuthContextValue, type SignInParams, type SignUpParams } from './useAuth';
 
@@ -19,7 +20,10 @@ function getSessionStorageKey(): string {
 interface StoredLocalAccount {
   id: string;
   email: string;
-  password: string;
+  salt?: string;
+  hash?: string;
+  iterations?: number;
+  password?: string; // Legacy plaintext field migrated seamlessly on next sign-in
   username: string;
   avatarId: AvatarId;
   createdAt: number;
@@ -162,10 +166,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       throw new Error('An account with this email already exists. Please sign in.');
     }
 
+    const { salt, hash, iterations } = await hashPassword(password);
     const newAccount: StoredLocalAccount = {
       id: `user-${generateUuid()}`,
       email: cleanEmail,
-      password,
+      salt,
+      hash,
+      iterations,
       username: cleanUsername,
       avatarId,
       createdAt: Date.now(),
@@ -203,10 +210,37 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
 
     const accounts = readLocalAccounts();
-    const matched = accounts.find(
-      (acc) => acc.email === cleanEmail && acc.password === password
-    );
+    const matched = accounts.find((acc) => acc.email === cleanEmail);
     if (!matched) {
+      throw new Error('Invalid email or password.');
+    }
+
+    let authenticated = false;
+    if (matched.salt && matched.hash) {
+      authenticated = await verifyPassword(password, {
+        salt: matched.salt,
+        hash: matched.hash,
+        iterations: matched.iterations,
+      });
+    } else if (typeof matched.password === 'string' && matched.password === password) {
+      // One-time migration from legacy plaintext account storage to PBKDF2
+      authenticated = true;
+      const upgraded = await hashPassword(password);
+      const updatedList = accounts.map((acc) => {
+        if (acc.id !== matched.id) return acc;
+        const { password: _legacyPassword, ...rest } = acc;
+        void _legacyPassword;
+        return {
+          ...rest,
+          salt: upgraded.salt,
+          hash: upgraded.hash,
+          iterations: upgraded.iterations,
+        };
+      });
+      writeLocalAccounts(updatedList);
+    }
+
+    if (!authenticated) {
       throw new Error('Invalid email or password.');
     }
 
@@ -229,6 +263,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const { error } = await supabase.auth.signInWithOAuth({
       provider: 'google',
       options: { redirectTo: window.location.origin },
+    });
+    if (error) throw new Error(error.message);
+  }, []);
+
+  const signInWithMagicLink = useCallback(async (email: string) => {
+    if (!supabase) {
+      throw new Error('Magic link sign-in requires Supabase configuration.');
+    }
+    const cleanEmail = email.trim().toLowerCase();
+    if (!cleanEmail.includes('@')) {
+      throw new Error('Please enter a valid email address.');
+    }
+    const { error } = await supabase.auth.signInWithOtp({
+      email: cleanEmail,
+      options: { emailRedirectTo: window.location.origin },
     });
     if (error) throw new Error(error.message);
   }, []);
@@ -292,6 +341,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     signUp,
     signIn,
     signInWithGoogle,
+    signInWithMagicLink,
     continueAsGuest,
     signOut,
     syncAuthIdentity,

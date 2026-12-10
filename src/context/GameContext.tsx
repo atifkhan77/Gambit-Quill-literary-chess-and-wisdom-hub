@@ -3,6 +3,13 @@ import { LITERARY_PERSONAS } from '../data/personasData';
 import { AI_DIFFICULTIES, BOARD_THEMES, BOOKS, QUOTES } from '../data/seedData';
 import { supabase } from '../lib/supabaseClient';
 import { parseJoinRoomCode } from '../multiplayer/peerTransport';
+import {
+  LocalInkService,
+  sharedInkOutbox,
+  SupabaseInkService,
+  type InkService,
+  type MatchReportStatus,
+} from '../services/inkService';
 import type {
   AIDifficulty,
   AuthUser,
@@ -16,6 +23,7 @@ import type {
   Quote,
   ReaderFontSize,
   ReaderPaperTheme,
+  SyncStatus,
   ToastNotification,
 } from '../types/game';
 import { isChapterEligibleForInk } from '../utils/bookParser';
@@ -35,6 +43,7 @@ import {
 import {
   appendInkTransaction,
   buildInitialPlayerStateForUser,
+  generateUuid,
   getUserStorageKey,
   loadUserPlayerState,
   parseAndMergeProfileBackup,
@@ -92,7 +101,26 @@ export function GameProvider({
     }
   });
   const [toasts, setToasts] = useState<ToastNotification[]>([]);
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>(() =>
+    supabase && !user.isGuest
+      ? typeof navigator !== 'undefined' && !navigator.onLine
+        ? 'offline'
+        : 'syncing'
+      : 'idle'
+  );
+  const [lastSyncedAt, setLastSyncedAt] = useState<number | null>(null);
   const cloudSyncTimerRef = useRef<number | null>(null);
+  const retrySyncTimerRef = useRef<number | null>(null);
+  const retryDelayMsRef = useRef<number>(1_000);
+  const hydratedCloudRef = useRef<boolean>(false);
+
+  const inkService = useMemo<InkService>(
+    () =>
+      supabase && !user.isGuest
+        ? new SupabaseInkService(supabase, user.id, sharedInkOutbox)
+        : new LocalInkService(),
+    [user.id, user.isGuest]
+  );
 
   const updatePlayerCore = useCallback(
     (updater: (prev: PlayerState) => PlayerState, flushImmediately = false) => {
@@ -141,22 +169,36 @@ export function GameProvider({
       }
 
       if (supabase && !user.isGuest) {
+        const sbClient = supabase;
         try {
-          const { data: profRow } = await supabase
+          const { data: profRow, error: profErr } = await sbClient
             .from('player_profiles')
             .select('*')
             .eq('user_id', user.id)
             .maybeSingle();
 
+          if (profErr) {
+            throw profErr;
+          }
+
           if (profRow && active) {
+            const serverThemes = Array.isArray(profRow.unlocked_themes)
+              ? (profRow.unlocked_themes as string[])
+              : ['classic-wood'];
+            const serverPersonas = Array.isArray(profRow.unlocked_personas)
+              ? (profRow.unlocked_personas as string[])
+              : ['aurelius', 'holmes'];
+
             updatePlayerCore(
               (prev) => ({
                 ...prev,
-                ink: Math.max(prev.ink, Number(profRow.ink ?? prev.ink)),
-                tacticsRating: Math.max(
-                  prev.tacticsRating,
-                  Number(profRow.puzzle_rating ?? prev.tacticsRating)
+                // Server-authoritative economy: NEVER Math.max or union local economy
+                ink: Number(profRow.ink ?? prev.ink),
+                unlockedThemes: Array.from(new Set(['classic-wood', ...serverThemes])),
+                unlockedPersonaIds: Array.from(
+                  new Set(['aurelius', 'holmes', ...serverPersonas])
                 ),
+                tacticsRating: Number(profRow.puzzle_rating ?? prev.tacticsRating),
                 readChapters: Array.from(
                   new Set([
                     ...prev.readChapters,
@@ -175,23 +217,11 @@ export function GameProvider({
                     ...((profRow.unlocked_quotes as string[]) ?? []),
                   ])
                 ),
-                unlockedThemes: Array.from(
-                  new Set([
-                    ...prev.unlockedThemes,
-                    ...((profRow.unlocked_themes as string[]) ?? []),
-                  ])
-                ),
                 activeThemeId:
                   typeof profRow.active_theme === 'string' &&
                   BOARD_THEMES.some((t) => t.id === profRow.active_theme)
                     ? profRow.active_theme
                     : prev.activeThemeId,
-                unlockedPersonaIds: Array.from(
-                  new Set([
-                    ...prev.unlockedPersonaIds,
-                    ...((profRow.unlocked_personas as string[]) ?? []),
-                  ])
-                ),
                 profile: {
                   ...prev.profile,
                   username:
@@ -201,30 +231,28 @@ export function GameProvider({
                   avatarId: (profRow.avatar_id as AvatarId) ?? prev.profile.avatarId,
                   bio: typeof profRow.bio === 'string' ? profRow.bio : prev.profile.bio,
                   multiplayerStats: {
-                    wins: Math.max(prev.profile.multiplayerStats.wins, Number(profRow.wins ?? 0)),
-                    losses: Math.max(
-                      prev.profile.multiplayerStats.losses,
-                      Number(profRow.losses ?? 0)
-                    ),
-                    draws: Math.max(
-                      prev.profile.multiplayerStats.draws,
-                      Number(profRow.draws ?? 0)
-                    ),
+                    wins: Number(profRow.wins ?? 0),
+                    losses: Number(profRow.losses ?? 0),
+                    draws: Number(profRow.draws ?? 0),
                     rating: Number(profRow.chess_rating ?? prev.profile.multiplayerStats.rating),
                   },
-                  settledMatchIds: Array.from(
-                    new Set([
-                      ...prev.profile.settledMatchIds,
-                      ...((profRow.settled_match_ids as string[]) ?? []),
-                    ])
-                  ),
                 },
               }),
               true
             );
           }
 
-          const { data: quoteRows } = await supabase
+          await sharedInkOutbox.flush(sbClient, user.id, {
+            onBalanceUpdated: (serverBalance) => {
+              if (!active) return;
+              updatePlayerCore((prev) => ({ ...prev, ink: serverBalance }), true);
+            },
+            onSyncError: (err) => {
+              console.warn('[GQ:sync] Outbox flush failed:', err);
+            },
+          });
+
+          const { data: quoteRows } = await sbClient
             .from('user_quotes')
             .select('*')
             .eq('user_id', user.id);
@@ -253,8 +281,21 @@ export function GameProvider({
               return { ...prev, customQuotes: merged };
             });
           }
-        } catch {
-          // Offline fallback: local user-scoped state already loaded
+
+          if (active) {
+            hydratedCloudRef.current = true;
+            retryDelayMsRef.current = 1_000;
+            setSyncStatus('synced');
+            setLastSyncedAt(Date.now());
+          }
+        } catch (err) {
+          console.warn('[GQ:sync] Profile hydrate failed:', err);
+          if (active) {
+            hydratedCloudRef.current = true;
+            setSyncStatus(
+              typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'error'
+            );
+          }
         }
       }
     }
@@ -264,42 +305,106 @@ export function GameProvider({
     };
   }, [updatePlayerCore, user.id, user.isGuest]);
 
-  // Persist user-scoped lightweight state to localStorage + debounced (800ms) Supabase sync
+  const syncProfileNow = useCallback(async () => {
+    if (!supabase || user.isGuest) return;
+    const sbClient = supabase;
+    const targetUserId = user.id;
+
+    async function attemptSync() {
+      if (retrySyncTimerRef.current !== null) {
+        window.clearTimeout(retrySyncTimerRef.current);
+        retrySyncTimerRef.current = null;
+      }
+
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        setSyncStatus('offline');
+        return;
+      }
+
+      setSyncStatus('syncing');
+      const snap = playerCoreRef.current;
+
+      try {
+        const { error } = await sbClient
+          .from('player_profiles')
+          .update({
+            username: snap.profile.username,
+            avatar_id: snap.profile.avatarId,
+            bio: snap.profile.bio,
+            active_theme: snap.activeThemeId,
+            read_chapters: snap.readChapters,
+            mastered_chapters: snap.masteredChapters,
+            unlocked_quotes: snap.unlockedQuotes,
+            puzzle_rating: snap.tacticsRating,
+            updated_at: new Date().toISOString(),
+          })
+          .eq('user_id', targetUserId);
+
+        if (error) throw error;
+
+        await sharedInkOutbox.flush(sbClient, targetUserId, {
+          onBalanceUpdated: (serverBalance) => {
+            updatePlayerCore((prev) => ({ ...prev, ink: serverBalance }), true);
+          },
+          onSyncError: (err) => {
+            console.warn('[GQ:sync] Outbox flush retry error:', err);
+          },
+        });
+
+        retryDelayMsRef.current = 1_000;
+        setSyncStatus('synced');
+        setLastSyncedAt(Date.now());
+      } catch (err) {
+        console.warn('[GQ:sync] Profile sync failed:', err);
+        const isOffline = typeof navigator !== 'undefined' && !navigator.onLine;
+        setSyncStatus(isOffline ? 'offline' : 'error');
+
+        if (!isOffline) {
+          const delay = retryDelayMsRef.current;
+          retryDelayMsRef.current = Math.min(60_000, retryDelayMsRef.current * 2);
+          retrySyncTimerRef.current = window.setTimeout(() => {
+            void attemptSync();
+          }, delay);
+        }
+      }
+    }
+
+    await attemptSync();
+  }, [updatePlayerCore, user.id, user.isGuest]);
+
+  useEffect(() => {
+    if (!supabase || user.isGuest) return;
+    const onOnline = () => {
+      retryDelayMsRef.current = 1_000;
+      void syncProfileNow();
+    };
+    const onOffline = () => {
+      setSyncStatus('offline');
+    };
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+      if (retrySyncTimerRef.current !== null) {
+        window.clearTimeout(retrySyncTimerRef.current);
+      }
+    };
+  }, [syncProfileNow, user.isGuest]);
+
+  // Persist user-scoped lightweight state to localStorage + debounced (800ms) granted-column Supabase update
   useEffect(() => {
     playerCoreRef.current = playerCore;
     persistUserLightweight(user.id, playerCore);
 
-    if (!supabase || user.isGuest) return;
-    const sbClient = supabase;
+    if (!supabase || user.isGuest || !hydratedCloudRef.current) return;
 
     if (cloudSyncTimerRef.current !== null) {
       window.clearTimeout(cloudSyncTimerRef.current);
     }
 
     cloudSyncTimerRef.current = window.setTimeout(() => {
-      void sbClient
-        .from('player_profiles')
-        .upsert({
-          user_id: user.id,
-          username: playerCore.profile.username,
-          avatar_id: playerCore.profile.avatarId,
-          bio: playerCore.profile.bio,
-          ink: playerCore.ink,
-          chess_rating: playerCore.profile.multiplayerStats.rating,
-          puzzle_rating: playerCore.tacticsRating,
-          wins: playerCore.profile.multiplayerStats.wins,
-          losses: playerCore.profile.multiplayerStats.losses,
-          draws: playerCore.profile.multiplayerStats.draws,
-          read_chapters: playerCore.readChapters,
-          mastered_chapters: playerCore.masteredChapters,
-          unlocked_quotes: playerCore.unlockedQuotes,
-          unlocked_themes: playerCore.unlockedThemes,
-          active_theme: playerCore.activeThemeId,
-          unlocked_personas: playerCore.unlockedPersonaIds,
-          settled_match_ids: playerCore.profile.settledMatchIds,
-          updated_at: new Date().toISOString(),
-        })
-        .then(() => undefined, () => undefined);
+      void syncProfileNow();
     }, 800);
 
     return () => {
@@ -307,7 +412,7 @@ export function GameProvider({
         window.clearTimeout(cloudSyncTimerRef.current);
       }
     };
-  }, [playerCore, user.id, user.isGuest]);
+  }, [playerCore, syncProfileNow, user.id, user.isGuest]);
 
   const dismissToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
@@ -327,12 +432,16 @@ export function GameProvider({
   const importLegacyGuestData = useCallback(async () => {
     try {
       const raw = localStorage.getItem(LEGACY_STORAGE_KEY);
+      const isCloudAccount = Boolean(supabase && !user.isGuest);
       if (raw) {
         const parsed = JSON.parse(raw) as Partial<PlayerState>;
         updatePlayerCore(
           (prev) => ({
             ...prev,
-            ink: prev.ink + (typeof parsed.ink === 'number' ? parsed.ink : 0),
+            // Cloud accounts keep server-authoritative Ink and unlocks; only local accounts migrate Ink
+            ink: isCloudAccount
+              ? prev.ink
+              : prev.ink + (typeof parsed.ink === 'number' ? Math.max(0, parsed.ink) : 0),
             readChapters: Array.from(
               new Set([...prev.readChapters, ...(parsed.readChapters ?? [])])
             ),
@@ -342,9 +451,9 @@ export function GameProvider({
             unlockedQuotes: Array.from(
               new Set([...prev.unlockedQuotes, ...(parsed.unlockedQuotes ?? [])])
             ),
-            unlockedThemes: Array.from(
-              new Set([...prev.unlockedThemes, ...(parsed.unlockedThemes ?? [])])
-            ),
+            unlockedThemes: isCloudAccount
+              ? prev.unlockedThemes
+              : Array.from(new Set([...prev.unlockedThemes, ...(parsed.unlockedThemes ?? [])])),
             customQuotes: [
               ...prev.customQuotes,
               ...((parsed.customQuotes ?? []).map((q) => ({ ...q, ownerUserId: user.id }))),
@@ -367,7 +476,28 @@ export function GameProvider({
     } catch {
       pushToast('Could not migrate previous guest data.', 'info');
     }
-  }, [pushToast, updatePlayerCore, user.id]);
+  }, [pushToast, updatePlayerCore, user.id, user.isGuest]);
+
+  const syncServerAward = useCallback(
+    async (
+      event:
+        | 'chapter_read'
+        | 'quiz_mastered'
+        | 'quiz_streak'
+        | 'quiz_wager_won'
+        | 'quiz_wager_lost'
+        | 'puzzle_solved'
+        | `ai_win:${string}`,
+      refId: string
+    ) => {
+      if (!inkService.isCloud) return;
+      const balance = await inkService.award(event, refId);
+      if (typeof balance === 'number') {
+        updatePlayerCore((prev) => ({ ...prev, ink: balance }), true);
+      }
+    },
+    [inkService, updatePlayerCore]
+  );
 
   const openBookChapter = useCallback(
     (bookId: string, chapterId?: string) => {
@@ -384,11 +514,15 @@ export function GameProvider({
   );
 
   const markChapterRead = useCallback(
-    (chapterId: string): boolean => {
+    (chapterId: string, explicitBookId?: string): boolean => {
       if (playerCoreRef.current.readChapters.includes(chapterId)) {
         return false;
       }
-      const chapter = allBooks.flatMap((b) => b.chapters).find((c) => c.id === chapterId);
+      const containingBook = explicitBookId
+        ? allBooks.find((b) => b.id === explicitBookId)
+        : allBooks.find((b) => b.chapters.some((c) => c.id === chapterId));
+      const chapter = containingBook?.chapters.find((c) => c.id === chapterId);
+      const bookId = containingBook?.id ?? explicitBookId ?? 'unknown';
       const eligible = isChapterEligibleForInk(chapter);
       const inkDelta = eligible ? 10 : 0;
 
@@ -413,12 +547,13 @@ export function GameProvider({
 
       if (eligible) {
         pushToast('Chapter marked as Read!', 'earn', 10);
+        void syncServerAward('chapter_read', `${bookId}:${chapterId}`);
       } else {
         pushToast('Short Excerpt (<150 words) — Practice Mode (0 Ink)', 'info');
       }
       return true;
     },
-    [allBooks, pushToast, updatePlayerCore]
+    [allBooks, pushToast, syncServerAward, updatePlayerCore]
   );
 
   const completeChapterQuiz = useCallback(
@@ -460,6 +595,7 @@ export function GameProvider({
           });
           if (rawWagerDelta < 0) {
             pushToast(`Quiz wager lost (${rawWagerDelta} Ink)`, 'info');
+            void syncServerAward('quiz_wager_lost', `${bookId}:${chapterId}:${generateUuid()}`);
           }
         }
         return {
@@ -565,6 +701,22 @@ export function GameProvider({
         );
       }
 
+      if (eligible) {
+        const chapterRef = `${bookId}:${chapterId}`;
+        if (!alreadyRead) void syncServerAward('chapter_read', chapterRef);
+        if (!alreadyMastered) {
+          void syncServerAward('quiz_mastered', chapterRef);
+          if (rawStreakBonus > 0) {
+            void syncServerAward('quiz_streak', chapterRef);
+          }
+        }
+        if (rawWagerDelta > 0) {
+          void syncServerAward('quiz_wager_won', `${chapterRef}:${generateUuid()}`);
+        } else if (rawWagerDelta < 0) {
+          void syncServerAward('quiz_wager_lost', `${chapterRef}:${generateUuid()}`);
+        }
+      }
+
       return {
         passed: true,
         newlyMastered: !alreadyMastered,
@@ -573,7 +725,7 @@ export function GameProvider({
         isShortExcerpt: !eligible,
       };
     },
-    [allBooks, allQuotes, pushToast, updatePlayerCore]
+    [allBooks, allQuotes, pushToast, syncServerAward, updatePlayerCore]
   );
 
   const unlockQuote = useCallback(
@@ -610,7 +762,11 @@ export function GameProvider({
   );
 
   const spendInk = useCallback(
-    (amount: number, reason: string): boolean => {
+    async (
+      amount: number,
+      reason: string,
+      shopItemId?: 'consumable:hint' | 'consumable:undo'
+    ): Promise<boolean> => {
       if (playerCoreRef.current.ink < amount) {
         pushToast(
           `Need ${amount} Ink for ${reason}. Read chapters, solve puzzles, or win matches!`,
@@ -618,9 +774,27 @@ export function GameProvider({
         );
         return false;
       }
+
+      let authoritativeBalance: number | null = null;
+      if (inkService.isCloud) {
+        const item = shopItemId ?? (amount === 15 ? 'consumable:hint' : 'consumable:undo');
+        try {
+          authoritativeBalance = await inkService.spend(item, generateUuid());
+        } catch (err) {
+          pushToast(
+            err instanceof Error ? err.message : `Could not complete ${reason}.`,
+            'info'
+          );
+          return false;
+        }
+      }
+
       updatePlayerCore((prev) => ({
         ...prev,
-        ink: Math.max(0, prev.ink - amount),
+        ink:
+          typeof authoritativeBalance === 'number'
+            ? authoritativeBalance
+            : Math.max(0, prev.ink - amount),
         profile: {
           ...prev.profile,
           inkLedger: appendInkTransaction(prev.profile.inkLedger, {
@@ -632,11 +806,11 @@ export function GameProvider({
       pushToast(reason, 'spend', -amount);
       return true;
     },
-    [pushToast, updatePlayerCore]
+    [inkService, pushToast, updatePlayerCore]
   );
 
   const unlockAndSelectTheme = useCallback(
-    (themeId: string): boolean => {
+    async (themeId: string): Promise<boolean> => {
       const theme = BOARD_THEMES.find((t) => t.id === themeId);
       if (!theme) return false;
       const cur = playerCoreRef.current;
@@ -648,9 +822,26 @@ export function GameProvider({
         pushToast(`You need ${theme.cost} Ink to unlock ${theme.name}.`, 'info');
         return false;
       }
+
+      let authoritativeBalance: number | null = null;
+      if (inkService.isCloud) {
+        try {
+          authoritativeBalance = await inkService.spend(`theme:${themeId}`, generateUuid());
+        } catch (err) {
+          pushToast(
+            err instanceof Error ? err.message : `Could not unlock ${theme.name}.`,
+            'info'
+          );
+          return false;
+        }
+      }
+
       updatePlayerCore((prev) => ({
         ...prev,
-        ink: prev.ink - theme.cost,
+        ink:
+          typeof authoritativeBalance === 'number'
+            ? authoritativeBalance
+            : prev.ink - theme.cost,
         unlockedThemes: [...prev.unlockedThemes, themeId],
         activeThemeId: themeId,
         profile: {
@@ -664,7 +855,7 @@ export function GameProvider({
       pushToast(`Unlocked ${theme.name} theme!`, 'spend', -theme.cost);
       return true;
     },
-    [pushToast, updatePlayerCore]
+    [inkService, pushToast, updatePlayerCore]
   );
 
   const setActiveTheme = useCallback(
@@ -676,7 +867,7 @@ export function GameProvider({
   );
 
   const unlockAndSelectPersona = useCallback(
-    (personaId: string): boolean => {
+    async (personaId: string): Promise<boolean> => {
       const persona = LITERARY_PERSONAS.find((p) => p.id === personaId);
       if (!persona) return false;
       const cur = playerCoreRef.current;
@@ -688,9 +879,26 @@ export function GameProvider({
         pushToast(`You need ${persona.unlockCost} Ink to unlock ${persona.name}.`, 'info');
         return false;
       }
+
+      let authoritativeBalance: number | null = null;
+      if (inkService.isCloud) {
+        try {
+          authoritativeBalance = await inkService.spend(`persona:${personaId}`, generateUuid());
+        } catch (err) {
+          pushToast(
+            err instanceof Error ? err.message : `Could not unlock ${persona.name}.`,
+            'info'
+          );
+          return false;
+        }
+      }
+
       updatePlayerCore((prev) => ({
         ...prev,
-        ink: prev.ink - persona.unlockCost,
+        ink:
+          typeof authoritativeBalance === 'number'
+            ? authoritativeBalance
+            : prev.ink - persona.unlockCost,
         unlockedPersonaIds: [...prev.unlockedPersonaIds, personaId],
         activePersonaId: personaId,
         profile: {
@@ -704,19 +912,21 @@ export function GameProvider({
       pushToast(`Unlocked opponent: ${persona.name}!`, 'spend', -persona.unlockCost);
       return true;
     },
-    [pushToast, updatePlayerCore]
+    [inkService, pushToast, updatePlayerCore]
   );
 
   const recordChessResult = useCallback(
     (
       outcome: 'win' | 'loss' | 'draw',
       mode: 'ai' | 'pass-and-play',
-      personaOrDiff: string | AIDifficulty = 'aurelius'
+      personaOrDiff: string | AIDifficulty = 'aurelius',
+      gameRefId?: string
     ) => {
       const persona = LITERARY_PERSONAS.find((p) => p.id === personaOrDiff);
       const diffConfig = AI_DIFFICULTIES.find((d) => d.id === personaOrDiff);
       const rewardInk = persona?.rewardInk ?? diffConfig?.rewardInk ?? 15;
       const opponentLabel = persona?.name ?? diffConfig?.name ?? 'AI';
+      const personaKey = persona?.id ?? 'aurelius';
 
       const cur = playerCoreRef.current;
       const inkEarned = mode === 'ai' && outcome === 'win' ? rewardInk : 0;
@@ -766,33 +976,105 @@ export function GameProvider({
           'earn',
           inkEarned
         );
+        void syncServerAward(`ai_win:${personaKey}`, gameRefId ?? generateUuid());
       }
 
       return { inkEarned, unlockedQuoteIds: newlyUnlockedQuotes };
     },
-    [allQuotes, pushToast, updatePlayerCore]
+    [allQuotes, pushToast, syncServerAward, updatePlayerCore]
   );
 
   const settleMultiplayerMatch = useCallback(
-    (params: SettleMultiplayerParams): number => {
-      const outcome = settleMultiplayerMatchInState(playerCoreRef.current, params);
-      if (outcome.alreadySettled) {
-        return 0;
+    async (params: SettleMultiplayerParams): Promise<{ inkAwarded: number; note: string }> => {
+      const isCloudAccount = Boolean(supabase && !user.isGuest);
+
+      if (!isCloudAccount) {
+        const outcome = settleMultiplayerMatchInState(playerCoreRef.current, params, {
+          isGuestOrLocal: true,
+        });
+        if (!outcome.alreadySettled) {
+          playerCoreRef.current = outcome.nextState;
+          setPlayerCore(outcome.nextState);
+          persistUserLightweight(user.id, outcome.nextState);
+        }
+        return {
+          inkAwarded: 0,
+          note: 'Sign in to earn Ink from online games.',
+        };
       }
 
-      playerCoreRef.current = outcome.nextState;
-      setPlayerCore(outcome.nextState);
-      persistUserLightweight(user.id, outcome.nextState);
+      const plies =
+        typeof params.plyCount === 'number'
+          ? params.plyCount
+          : params.pgn.trim()
+            ? params.pgn.trim().split(/\s+/).length
+            : 0;
 
-      if (outcome.tooShort) {
-        pushToast('Match too short (<2 moves) — 0 Ink awarded', 'info');
-      } else if (outcome.inkAwarded > 0) {
-        pushToast(`+${outcome.inkAwarded} Ink Credited to Profile!`, 'earn', outcome.inkAwarded);
+      const reportStatus: MatchReportStatus = await inkService.reportMatch({
+        matchId: params.matchId,
+        opponentId: params.opponentProfile.playerId,
+        result: params.result,
+        plyCount: plies,
+        reason: params.reason,
+        pgn: params.pgn,
+      });
+
+      const outcome = settleMultiplayerMatchInState(playerCoreRef.current, params, {
+        isGuestOrLocal: reportStatus !== 'settled',
+      });
+      if (!outcome.alreadySettled) {
+        playerCoreRef.current = outcome.nextState;
+        setPlayerCore(outcome.nextState);
+        persistUserLightweight(user.id, outcome.nextState);
       }
 
-      return outcome.inkAwarded;
+      if (reportStatus === 'settled' && supabase) {
+        const { data: refreshed } = await supabase
+          .from('player_profiles')
+          .select('ink, wins, losses, draws')
+          .eq('user_id', user.id)
+          .maybeSingle();
+
+        const prevInk = playerCoreRef.current.ink;
+        const nextInk = Number(refreshed?.ink ?? prevInk);
+        const expectedDelta = params.result === 'win' ? 15 : params.result === 'draw' ? 10 : 5;
+        const awarded = nextInk > prevInk ? nextInk - prevInk : expectedDelta;
+
+        if (refreshed) {
+          updatePlayerCore(
+            (prev) => ({
+              ...prev,
+              ink: Number(refreshed.ink ?? prev.ink),
+              profile: {
+                ...prev.profile,
+                multiplayerStats: {
+                  ...prev.profile.multiplayerStats,
+                  wins: Number(refreshed.wins ?? prev.profile.multiplayerStats.wins),
+                  losses: Number(refreshed.losses ?? prev.profile.multiplayerStats.losses),
+                  draws: Number(refreshed.draws ?? prev.profile.multiplayerStats.draws),
+                },
+              },
+            }),
+            true
+          );
+        }
+        pushToast(`+${awarded} Ink Credited to Profile!`, 'earn', awarded);
+        return { inkAwarded: awarded, note: `+${awarded} Ink Credited to Profile` };
+      }
+
+      const noteByStatus: Record<MatchReportStatus, string> = {
+        pending: 'Waiting for opponent to confirm match result...',
+        disputed: 'Disputed match report — 0 Ink awarded.',
+        too_short: 'Match too short (<10 moves) — 0 Ink awarded.',
+        pair_cap: 'Daily rewarded limit with this opponent reached (0 Ink).',
+        queued: 'Offline — match report queued and will settle on reconnect.',
+        settled: 'Match settled.',
+      };
+
+      pushToast(noteByStatus[reportStatus], 'info');
+      return { inkAwarded: 0, note: noteByStatus[reportStatus] };
     },
-    [pushToast, user.id]
+    [inkService, pushToast, updatePlayerCore, user.id, user.isGuest]
   );
 
   const recordPuzzleSolved = useCallback(
@@ -819,13 +1101,14 @@ export function GameProvider({
 
       if (!alreadySolved) {
         pushToast(`Puzzle Solved! Tactics Rating +${ratingGain}`, 'earn', rewardInk);
+        void syncServerAward('puzzle_solved', puzzleId);
       } else {
         pushToast('Puzzle solved again (Practice).', 'info');
       }
 
       return { newlySolved: !alreadySolved, inkEarned };
     },
-    [pushToast, updatePlayerCore]
+    [pushToast, syncServerAward, updatePlayerCore]
   );
 
   const setReaderPreferences = useCallback(
@@ -873,12 +1156,15 @@ export function GameProvider({
   const restoreProfileBackup = useCallback(
     (rawJson: string): boolean => {
       try {
-        const merged = parseAndMergeProfileBackup(rawJson, playerCoreRef.current);
+        const isCloudAccount = Boolean(supabase && !user.isGuest);
+        const merged = parseAndMergeProfileBackup(rawJson, playerCoreRef.current, {
+          isCloudAccount,
+        });
         merged.profile.playerId = user.id;
         playerCoreRef.current = merged;
         setPlayerCore(merged);
         persistUserLightweight(user.id, merged);
-        pushToast(`Profile restored: ${merged.profile.username}`, 'unlock');
+        pushToast(`Profile progress restored: ${merged.profile.username}`, 'unlock');
         return true;
       } catch (err) {
         pushToast(
@@ -888,7 +1174,7 @@ export function GameProvider({
         return false;
       }
     },
-    [pushToast, user.id]
+    [pushToast, user.id, user.isGuest]
   );
 
   const importCustomBook = useCallback(
@@ -898,6 +1184,15 @@ export function GameProvider({
 
       try {
         await saveCustomBookForUser(scopedBook, user.id, scopedQuotes);
+        if (typeof navigator !== 'undefined' && navigator.storage?.persist) {
+          void navigator.storage
+            .persisted()
+            .then((persisted) => {
+              if (!persisted) return navigator.storage.persist();
+              return true;
+            })
+            .catch(() => undefined);
+        }
       } catch {
         pushToast(
           'Could not save book to browser IndexedDB storage. Please check available disk space.',
@@ -1079,6 +1374,8 @@ export function GameProvider({
     hasLegacyGuestData,
     importLegacyGuestData,
     toasts,
+    syncStatus,
+    lastSyncedAt,
     dismissToast,
     pushToast,
     markChapterRead,

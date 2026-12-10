@@ -99,9 +99,10 @@ export type WebLlmModelId =
 export interface GeneratorConfig {
   mode: AiEngineMode;
   webLlmModel: WebLlmModelId;
-  geminiApiKey?: string;
   questionCount: number;
 }
+
+export type SyncStatus = 'idle' | 'syncing' | 'synced' | 'offline' | 'error';
 
 export interface OpeningLine {
   name: string;
@@ -193,6 +194,7 @@ export interface PlayerProfile {
   settledMatchIds: string[];
   recentMatches: MultiplayerMatchRecord[]; // Capped at last 30 matches
   inkLedger: InkTransaction[]; // Capped at last 50 transactions
+  restoredFromBackup?: boolean;
 }
 
 export type AIDifficulty = 'novice' | 'tactician' | 'grandmaster';

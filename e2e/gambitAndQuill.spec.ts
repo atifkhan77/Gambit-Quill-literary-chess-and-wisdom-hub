@@ -297,6 +297,13 @@ test.describe('Gambit & Quill E2E Suite', () => {
     await enterAsGuest(page, '/');
     await expect(page.getByRole('heading', { name: /Sharpen the Mind/i })).toBeVisible();
 
+    // Ensure Service Worker offline precache completes before cutting network
+    await page.evaluate(async () => {
+      if ('serviceWorker' in navigator) {
+        await navigator.serviceWorker.ready;
+      }
+    });
+
     // Go offline
     await context.setOffline(true);
     await page.evaluate(() => window.dispatchEvent(new Event('offline')));

@@ -13,13 +13,16 @@ import {
   Trash2,
   Type,
 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { lazy, Suspense, useMemo, useState } from 'react';
 import { useGame } from '../context/useGame';
 import type { ReaderFontSize, ReaderPaperTheme } from '../types/game';
 import { countWords, MIN_INK_WORD_COUNT } from '../utils/bookParser';
 import { AiBrainStatusPill } from './AiBrainStatusPill';
-import { BookImportModal } from './BookImportModal';
 import { ChapterQuizModal } from './ChapterQuizModal';
+
+const BookImportModal = lazy(() =>
+  import('./BookImportModal').then((m) => ({ default: m.BookImportModal }))
+);
 
 const FONT_SIZE_CLASS: Record<ReaderFontSize, string> = {
   small: 'text-[15px] leading-relaxed',
@@ -332,13 +335,15 @@ export function LibraryReader() {
         </div>
 
         {importOpen && (
-          <BookImportModal
-            onClose={() => setImportOpen(false)}
-            onImported={() => {
-              setImportOpen(false);
-              setViewMode('reader');
-            }}
-          />
+          <Suspense fallback={null}>
+            <BookImportModal
+              onClose={() => setImportOpen(false)}
+              onImported={() => {
+                setImportOpen(false);
+                setViewMode('reader');
+              }}
+            />
+          </Suspense>
         )}
       </div>
     );
@@ -362,7 +367,7 @@ export function LibraryReader() {
             <p className="max-w-xs truncate text-xs font-semibold text-stone-700">
               {activeBook.title}
             </p>
-            <p className="max-w-xs truncate text-xs text-stone-400">by {activeBook.author}</p>
+            <p className="max-w-xs truncate text-xs text-stone-600">by {activeBook.author}</p>
           </div>
         </div>
 
@@ -433,7 +438,7 @@ export function LibraryReader() {
               );
             })}
           </select>
-          <span className="hidden shrink-0 text-xs font-medium text-stone-500 sm:inline">
+          <span className="hidden shrink-0 text-xs font-medium text-stone-600 sm:inline">
             {activeChapterIndex + 1} / {activeBook.chapters.length}
           </span>
         </div>
@@ -508,7 +513,7 @@ export function LibraryReader() {
             <button
               type="button"
               disabled={isChapterRead}
-              onClick={() => markChapterRead(activeChapter.id)}
+              onClick={() => markChapterRead(activeChapter.id, activeBook.id)}
               className={`inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-semibold transition cursor-pointer disabled:cursor-default ${
                 isChapterRead
                   ? 'bg-emerald-600/15 text-emerald-700 border border-emerald-500/30'

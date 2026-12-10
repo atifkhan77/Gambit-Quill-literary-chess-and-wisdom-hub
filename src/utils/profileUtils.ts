@@ -1,4 +1,5 @@
 import { Chess } from 'chess.js';
+import { z } from 'zod';
 import { LITERARY_PERSONAS } from '../data/personasData';
 import { BOARD_THEMES, QUOTES } from '../data/seedData';
 import type {
@@ -14,7 +15,7 @@ import type {
 } from '../types/game';
 import type { PublicPlayerBadge } from '../types/multiplayer';
 
-export const MIN_MULTIPLAYER_REWARD_PLIES = 4;
+export const MIN_MULTIPLAYER_REWARD_PLIES = 20;
 export const MAX_LEDGER_ENTRIES = 50;
 export const MAX_RECENT_MATCHES = 30;
 
@@ -51,7 +52,6 @@ export function normalizeGeneratorConfig(raw?: LegacyGeneratorConfig): Generator
   return {
     mode,
     webLlmModel,
-    geminiApiKey: raw?.geminiApiKey ?? raw?.apiKey ?? '',
     questionCount:
       typeof raw?.questionCount === 'number' && raw.questionCount >= 3 && raw.questionCount <= 5
         ? raw.questionCount
@@ -99,7 +99,6 @@ export function buildInitialPlayerStateForUser(user: AuthUser): PlayerState {
     generatorConfig: {
       mode: 'auto',
       webLlmModel: 'Qwen2.5-1.5B-Instruct-q4f16_1-MLC',
-      geminiApiKey: '',
       questionCount: 4,
     },
     profile: baseProfile,
@@ -304,15 +303,18 @@ export interface SettleMultiplayerOutcome {
   inkAwarded: number;
   alreadySettled: boolean;
   tooShort: boolean;
+  guestRestricted: boolean;
 }
 
 /**
  * Pure, idempotent multiplayer Ink & profile settlement.
- * Guarantees each matchId is settled at most once and enforces the <4 ply anti-farm rule.
+ * Guarantees each matchId is settled at most once, restricts guest/local online Ink,
+ * and enforces the <20 ply anti-farm rule.
  */
 export function settleMultiplayerMatchInState(
   prevState: PlayerState,
-  params: SettleMultiplayerParams
+  params: SettleMultiplayerParams,
+  options?: { isGuestOrLocal?: boolean }
 ): SettleMultiplayerOutcome {
   if (!params.matchId || prevState.profile.settledMatchIds.includes(params.matchId)) {
     return {
@@ -320,22 +322,25 @@ export function settleMultiplayerMatchInState(
       inkAwarded: 0,
       alreadySettled: true,
       tooShort: false,
+      guestRestricted: false,
     };
   }
 
   const plies =
     typeof params.plyCount === 'number' ? params.plyCount : countPliesInPgn(params.pgn);
   const tooShort = plies < MIN_MULTIPLAYER_REWARD_PLIES;
+  const guestRestricted = Boolean(options?.isGuestOrLocal);
 
   const baseReward =
     params.result === 'win' ? 15 : params.result === 'draw' ? 10 : 5;
-  const inkAwarded = tooShort ? 0 : baseReward;
+  const inkAwarded = guestRestricted || tooShort ? 0 : baseReward;
 
   const now = Date.now();
   const prevMp = prevState.profile.multiplayerStats;
-  const eloDelta = tooShort
-    ? 0
-    : computeEloDelta(prevMp.rating, params.opponentProfile.rating, params.result);
+  const eloDelta =
+    guestRestricted || tooShort
+      ? 0
+      : computeEloDelta(prevMp.rating, params.opponentProfile.rating, params.result);
 
   const matchRecord: MultiplayerMatchRecord = {
     matchId: params.matchId,
@@ -394,6 +399,7 @@ export function settleMultiplayerMatchInState(
     inkAwarded,
     alreadySettled: false,
     tooShort,
+    guestRestricted,
   };
 }
 
@@ -403,41 +409,177 @@ export interface ProfileBackupPayload {
   state: Omit<PlayerState, 'customBooks'>;
 }
 
+const MAX_BACKUP_ID_ARRAY = 10_000;
+const ShortIdSchema = z.string().min(1).max(200);
+const BoundedStringSchema = z.string().max(2_000);
+
+const BackupQuoteSchema = z.object({
+  id: ShortIdSchema,
+  bookId: ShortIdSchema,
+  chapterId: z.string().max(200).optional(),
+  ownerUserId: z.string().max(200).optional(),
+  text: BoundedStringSchema,
+  author: z.string().max(200),
+  bookTitle: z.string().max(300),
+  tag: z.string().max(100),
+  isUnlockedByDefault: z.boolean(),
+  unlockTrigger: z.enum(['default', 'inline', 'quiz', 'chess']),
+  chessWinsRequired: z.number().int().min(0).max(100_000).optional(),
+  unlockHint: BoundedStringSchema,
+  isCustom: z.boolean().optional(),
+});
+
+const BackupTransactionSchema = z.object({
+  id: ShortIdSchema,
+  timestamp: z.number().finite().nonnegative(),
+  amount: z.number().int().min(-10_000).max(10_000),
+  reason: z.string().max(300),
+  matchId: z.string().max(200).optional(),
+});
+
+const BackupMatchRecordSchema = z.object({
+  matchId: ShortIdSchema,
+  playedAt: z.number().finite().nonnegative(),
+  opponentId: z.string().max(200),
+  opponentName: z.string().max(100),
+  playerColor: z.enum(['w', 'b']),
+  result: z.enum(['win', 'loss', 'draw']),
+  reason: z.string().max(100),
+  inkEarned: z.number().int().min(0).max(1_000),
+  pgn: z.string().max(20_000),
+});
+
+const BackupProfileSchema = z
+  .object({
+    schemaVersion: z.literal(1),
+    exportedAt: z.number().finite().nonnegative(),
+    state: z
+      .object({
+        ink: z.number().finite().min(0).max(10_000_000).optional(),
+        readChapters: z.array(ShortIdSchema).max(MAX_BACKUP_ID_ARRAY).optional(),
+        masteredChapters: z.array(ShortIdSchema).max(MAX_BACKUP_ID_ARRAY).optional(),
+        unlockedQuotes: z.array(ShortIdSchema).max(MAX_BACKUP_ID_ARRAY).optional(),
+        favoriteQuotes: z.array(ShortIdSchema).max(MAX_BACKUP_ID_ARRAY).optional(),
+        unlockedThemes: z.array(ShortIdSchema).max(500).optional(),
+        activeThemeId: ShortIdSchema.optional(),
+        unlockedPersonaIds: z.array(ShortIdSchema).max(500).optional(),
+        activePersonaId: ShortIdSchema.optional(),
+        solvedPuzzleIds: z.array(ShortIdSchema).max(MAX_BACKUP_ID_ARRAY).optional(),
+        tacticsRating: z.number().finite().min(100).max(4000).optional(),
+        chessStats: z
+          .object({
+            wins: z.number().int().min(0).max(1_000_000),
+            losses: z.number().int().min(0).max(1_000_000),
+            draws: z.number().int().min(0).max(1_000_000),
+          })
+          .optional(),
+        readerPreferences: z
+          .object({
+            fontSize: z.enum(['small', 'medium', 'large']),
+            paperTheme: z.enum(['light', 'sepia', 'dark']),
+          })
+          .optional(),
+        customQuotes: z.array(BackupQuoteSchema).max(MAX_BACKUP_ID_ARRAY).optional(),
+        generatorConfig: z
+          .object({
+            mode: z.string().max(40).optional(),
+            webLlmModel: z.string().max(120).optional(),
+            questionCount: z.number().int().min(1).max(10).optional(),
+          })
+          .strip()
+          .optional(),
+        profile: z
+          .object({
+            playerId: ShortIdSchema,
+            username: z.string().min(1).max(40),
+            avatarId: z.enum(['quill', 'knight', 'owl', 'crown', 'lantern', 'rook']).optional(),
+            bio: BoundedStringSchema.optional(),
+            createdAt: z.number().finite().nonnegative().optional(),
+            updatedAt: z.number().finite().nonnegative().optional(),
+            multiplayerStats: z
+              .object({
+                wins: z.number().int().min(0).max(1_000_000),
+                losses: z.number().int().min(0).max(1_000_000),
+                draws: z.number().int().min(0).max(1_000_000),
+                rating: z.number().finite().min(100).max(4000),
+              })
+              .optional(),
+            settledMatchIds: z.array(ShortIdSchema).max(MAX_BACKUP_ID_ARRAY).optional(),
+            recentMatches: z.array(BackupMatchRecordSchema).max(200).optional(),
+            inkLedger: z.array(BackupTransactionSchema).max(500).optional(),
+          })
+          .strip(),
+      })
+      .strip(),
+  })
+  .strict();
+
 export function exportProfileBackupJson(player: PlayerState): string {
   const { customBooks: _omitBooks, ...lightweight } = player;
   void _omitBooks;
+
+  const cleanGenConfig = { ...lightweight.generatorConfig } as Record<string, unknown>;
+  delete cleanGenConfig.geminiApiKey;
+  delete cleanGenConfig.apiKey;
+
+  const sanitizedState: Omit<PlayerState, 'customBooks'> = {
+    ...lightweight,
+    generatorConfig: normalizeGeneratorConfig(cleanGenConfig as LegacyGeneratorConfig),
+  };
+
   const payload: ProfileBackupPayload = {
     schemaVersion: 1,
     exportedAt: Date.now(),
-    state: lightweight,
+    state: sanitizedState,
   };
   return JSON.stringify(payload, null, 2);
 }
 
 export function parseAndMergeProfileBackup(
   rawJson: string,
-  current: PlayerState
+  current: PlayerState,
+  options?: { isCloudAccount?: boolean }
 ): PlayerState {
-  let parsed: Partial<ProfileBackupPayload>;
+  if (typeof rawJson !== 'string' || rawJson.length > 2_000_000) {
+    throw new Error('Invalid backup file: file size exceeds 2 MB limit.');
+  }
+
+  let parsedRaw: unknown;
   try {
-    parsed = JSON.parse(rawJson) as Partial<ProfileBackupPayload>;
+    parsedRaw = JSON.parse(rawJson);
   } catch {
     throw new Error('Invalid backup file: could not parse JSON.');
   }
 
-  if (parsed.schemaVersion !== 1 || !parsed.state || !parsed.state.profile) {
-    throw new Error('Invalid backup file: missing Gambit & Quill profile data.');
+  const validation = BackupProfileSchema.safeParse(parsedRaw);
+  if (!validation.success) {
+    throw new Error('Invalid backup file: malformed or unsupported profile schema.');
   }
 
-  const incoming = parsed.state;
+  const incoming = validation.data.state;
   const inProf = incoming.profile;
-  if (typeof inProf.playerId !== 'string' || typeof inProf.username !== 'string') {
-    throw new Error('Invalid backup file: malformed player profile.');
-  }
 
-  const mergedSettled = Array.from(
-    new Set([...current.profile.settledMatchIds, ...(inProf.settledMatchIds ?? [])])
+  // Reading progress & display match log (safe to union-merge)
+  const mergedReadChapters = Array.from(
+    new Set([...current.readChapters, ...(incoming.readChapters ?? [])])
   );
+  const mergedMasteredChapters = Array.from(
+    new Set([...current.masteredChapters, ...(incoming.masteredChapters ?? [])])
+  );
+  const mergedUnlockedQuotes = Array.from(
+    new Set([...current.unlockedQuotes, ...(incoming.unlockedQuotes ?? [])])
+  );
+  const mergedFavoriteQuotes = Array.from(
+    new Set([...current.favoriteQuotes, ...(incoming.favoriteQuotes ?? [])])
+  );
+
+  const customQuotesMap = new Map(current.customQuotes.map((q) => [q.id, q]));
+  for (const q of incoming.customQuotes ?? []) {
+    if (!customQuotesMap.has(q.id)) {
+      customQuotesMap.set(q.id, { ...q, isCustom: true });
+    }
+  }
+  const mergedCustomQuotes = Array.from(customQuotesMap.values());
 
   const mergedMatchesMap = new Map<string, MultiplayerMatchRecord>();
   for (const m of [...(inProf.recentMatches ?? []), ...current.profile.recentMatches]) {
@@ -445,76 +587,87 @@ export function parseAndMergeProfileBackup(
       mergedMatchesMap.set(m.matchId, m);
     }
   }
-  const mergedMatches = Array.from(mergedMatchesMap.values())
+  const mergedRecentMatches = Array.from(mergedMatchesMap.values())
     .sort((a, b) => b.playedAt - a.playedAt)
     .slice(0, MAX_RECENT_MATCHES);
 
-  const mergedLedgerMap = new Map<string, InkTransaction>();
-  for (const tx of [...(inProf.inkLedger ?? []), ...current.profile.inkLedger]) {
-    if (tx?.id && !mergedLedgerMap.has(tx.id)) {
-      mergedLedgerMap.set(tx.id, tx);
-    }
+  const isFreshLocalProfile =
+    !options?.isCloudAccount &&
+    current.profile.inkLedger.length === 0 &&
+    !current.profile.restoredFromBackup;
+
+  // For cloud users or existing local profiles: NEVER accept Ink, unlocks, stats, or ratings from a backup file.
+  if (!isFreshLocalProfile) {
+    return {
+      ...current,
+      readChapters: mergedReadChapters,
+      masteredChapters: mergedMasteredChapters,
+      unlockedQuotes: mergedUnlockedQuotes,
+      favoriteQuotes: mergedFavoriteQuotes,
+      customQuotes: mergedCustomQuotes,
+      readerPreferences: incoming.readerPreferences ?? current.readerPreferences,
+      profile: {
+        ...current.profile,
+        updatedAt: Date.now(),
+        recentMatches: mergedRecentMatches,
+      },
+    };
   }
-  const mergedLedger = Array.from(mergedLedgerMap.values())
+
+  // Fresh guest / local profile only: full restore replaces initial state once and sets restoredFromBackup: true.
+  const validIncomingThemes = (incoming.unlockedThemes ?? []).filter((t) =>
+    BOARD_THEMES.some((bt) => bt.id === t)
+  );
+  const restoredThemes = Array.from(new Set(['classic-wood', ...validIncomingThemes]));
+  const restoredActiveTheme =
+    incoming.activeThemeId && restoredThemes.includes(incoming.activeThemeId)
+      ? incoming.activeThemeId
+      : current.activeThemeId;
+
+  const validIncomingPersonas = (incoming.unlockedPersonaIds ?? []).filter((pid) =>
+    LITERARY_PERSONAS.some((p) => p.id === pid)
+  );
+  const restoredPersonas = Array.from(
+    new Set([...DEFAULT_UNLOCKED_PERSONAS, ...validIncomingPersonas])
+  );
+  const restoredActivePersona =
+    incoming.activePersonaId && restoredPersonas.includes(incoming.activePersonaId)
+      ? incoming.activePersonaId
+      : current.activePersonaId;
+
+  const incomingLedger = (inProf.inkLedger ?? [])
+    .slice()
     .sort((a, b) => b.timestamp - a.timestamp)
     .slice(0, MAX_LEDGER_ENTRIES);
 
   return {
     ...current,
-    ink: Math.max(current.ink, typeof incoming.ink === 'number' ? incoming.ink : 0),
-    readChapters: Array.from(
-      new Set([...current.readChapters, ...(incoming.readChapters ?? [])])
-    ),
-    masteredChapters: Array.from(
-      new Set([...current.masteredChapters, ...(incoming.masteredChapters ?? [])])
-    ),
-    unlockedQuotes: Array.from(
-      new Set([...current.unlockedQuotes, ...(incoming.unlockedQuotes ?? [])])
-    ),
-    favoriteQuotes: Array.from(
-      new Set([...current.favoriteQuotes, ...(incoming.favoriteQuotes ?? [])])
-    ),
-    unlockedThemes: Array.from(
-      new Set([...current.unlockedThemes, ...(incoming.unlockedThemes ?? [])])
-    ),
-    activeThemeId: incoming.activeThemeId || current.activeThemeId,
-    unlockedPersonaIds: Array.from(
-      new Set([...current.unlockedPersonaIds, ...(incoming.unlockedPersonaIds ?? [])])
-    ),
-    activePersonaId: incoming.activePersonaId || current.activePersonaId,
-    solvedPuzzleIds: Array.from(
-      new Set([...current.solvedPuzzleIds, ...(incoming.solvedPuzzleIds ?? [])])
-    ),
-    tacticsRating: Math.max(
-      current.tacticsRating,
-      typeof incoming.tacticsRating === 'number' ? incoming.tacticsRating : 800
-    ),
-    chessStats: {
-      wins: Math.max(current.chessStats.wins, incoming.chessStats?.wins ?? 0),
-      losses: Math.max(current.chessStats.losses, incoming.chessStats?.losses ?? 0),
-      draws: Math.max(current.chessStats.draws, incoming.chessStats?.draws ?? 0),
-    },
+    ink: typeof incoming.ink === 'number' ? Math.max(0, Math.round(incoming.ink)) : current.ink,
+    readChapters: mergedReadChapters,
+    masteredChapters: mergedMasteredChapters,
+    unlockedQuotes: mergedUnlockedQuotes,
+    favoriteQuotes: mergedFavoriteQuotes,
+    customQuotes: mergedCustomQuotes,
+    unlockedThemes: restoredThemes,
+    activeThemeId: restoredActiveTheme,
+    unlockedPersonaIds: restoredPersonas,
+    activePersonaId: restoredActivePersona,
+    solvedPuzzleIds: Array.from(new Set(incoming.solvedPuzzleIds ?? [])),
+    tacticsRating:
+      typeof incoming.tacticsRating === 'number' ? Math.round(incoming.tacticsRating) : 800,
+    chessStats: incoming.chessStats ?? current.chessStats,
+    readerPreferences: incoming.readerPreferences ?? current.readerPreferences,
     profile: {
-      ...inProf,
+      ...current.profile,
+      username: inProf.username,
+      avatarId: inProf.avatarId ?? current.profile.avatarId,
+      bio: inProf.bio ?? current.profile.bio,
       updatedAt: Date.now(),
-      multiplayerStats: {
-        wins: Math.max(
-          current.profile.multiplayerStats.wins,
-          inProf.multiplayerStats?.wins ?? 0
-        ),
-        losses: Math.max(
-          current.profile.multiplayerStats.losses,
-          inProf.multiplayerStats?.losses ?? 0
-        ),
-        draws: Math.max(
-          current.profile.multiplayerStats.draws,
-          inProf.multiplayerStats?.draws ?? 0
-        ),
-        rating: inProf.multiplayerStats?.rating ?? current.profile.multiplayerStats.rating,
-      },
-      settledMatchIds: mergedSettled,
-      recentMatches: mergedMatches,
-      inkLedger: mergedLedger,
+      multiplayerStats: inProf.multiplayerStats ?? current.profile.multiplayerStats,
+      settledMatchIds: Array.from(new Set(inProf.settledMatchIds ?? [])),
+      recentMatches: mergedRecentMatches,
+      inkLedger: incomingLedger,
+      restoredFromBackup: true,
     },
   };
 }

@@ -12,6 +12,7 @@ import type {
   Quote,
   ReaderFontSize,
   ReaderPaperTheme,
+  SyncStatus,
   ToastNotification,
 } from '../types/game';
 import type { PublicPlayerBadge } from '../types/multiplayer';
@@ -36,9 +37,11 @@ export interface GameContextValue {
   hasLegacyGuestData: boolean;
   importLegacyGuestData: () => Promise<void>;
   toasts: ToastNotification[];
+  syncStatus: SyncStatus;
+  lastSyncedAt: number | null;
   dismissToast: (id: string) => void;
   pushToast: (message: string, variant?: ToastNotification['variant'], inkDelta?: number) => void;
-  markChapterRead: (chapterId: string) => boolean;
+  markChapterRead: (chapterId: string, bookId?: string) => boolean;
   completeChapterQuiz: (
     chapterId: string,
     bookId: string,
@@ -56,16 +59,23 @@ export interface GameContextValue {
   };
   unlockQuote: (quoteId: string, customMessage?: string) => boolean;
   toggleFavoriteQuote: (quoteId: string) => void;
-  spendInk: (amount: number, reason: string) => boolean;
-  unlockAndSelectTheme: (themeId: string) => boolean;
+  spendInk: (
+    amount: number,
+    reason: string,
+    shopItemId?: 'consumable:hint' | 'consumable:undo'
+  ) => Promise<boolean>;
+  unlockAndSelectTheme: (themeId: string) => Promise<boolean>;
   setActiveTheme: (themeId: string) => void;
-  unlockAndSelectPersona: (personaId: string) => boolean;
+  unlockAndSelectPersona: (personaId: string) => Promise<boolean>;
   recordChessResult: (
     outcome: 'win' | 'loss' | 'draw',
     mode: 'ai' | 'pass-and-play',
-    personaOrDiff?: string | AIDifficulty
+    personaOrDiff?: string | AIDifficulty,
+    gameRefId?: string
   ) => { inkEarned: number; unlockedQuoteIds: string[] };
-  settleMultiplayerMatch: (params: SettleMultiplayerParams) => number;
+  settleMultiplayerMatch: (
+    params: SettleMultiplayerParams
+  ) => Promise<{ inkAwarded: number; note: string }>;
   recordPuzzleSolved: (
     puzzleId: string,
     rewardInk: number,

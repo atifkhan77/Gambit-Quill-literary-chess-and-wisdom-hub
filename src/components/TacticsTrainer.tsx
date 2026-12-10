@@ -11,10 +11,16 @@ import {
   Target,
   XCircle,
 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useGame } from '../context/useGame';
 import { TACTICS_PUZZLES } from '../data/puzzlesData';
+import {
+  focusBoardSquare,
+  formatSquareAriaLabel,
+  getNextSquareFromKey,
+} from '../utils/chessA11y';
 import { ChessPiece } from './ChessPieces';
+import { SanMoveInput } from './SanMoveInput';
 
 const FILES = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'] as const;
 const RANKS = ['8', '7', '6', '5', '4', '3', '2', '1'] as const;
@@ -28,6 +34,8 @@ export function TacticsTrainer() {
   const [fen, setFen] = useState<string>(activePuzzle.fen);
   const [stepIdx, setStepIdx] = useState(0);
   const [selectedSq, setSelectedSq] = useState<Square | null>(null);
+  const [focusedSq, setFocusedSq] = useState<Square>('e2');
+  const boardContainerRef = useRef<HTMLDivElement | null>(null);
   const [draggedFrom, setDraggedFrom] = useState<Square | null>(null);
   const [hintSq, setHintSq] = useState<Square | null>(null);
   const [status, setStatus] = useState<'playing' | 'wrong' | 'solved'>('playing');
@@ -56,14 +64,14 @@ export function TacticsTrainer() {
     return set;
   }, [chess, selectedSq, status]);
 
-  const tryPuzzleMove = (from: Square, to: Square) => {
-    if (status === 'solved') return;
+  const tryPuzzleMove = (from: Square, to: Square): boolean => {
+    if (status === 'solved') return false;
     const expectedUci = activePuzzle.solutionUci[stepIdx];
-    if (!expectedUci) return;
+    if (!expectedUci) return false;
 
     const sim = new Chess(fen);
     const legal = sim.moves({ square: from, verbose: true }).find((m) => m.to === to);
-    if (!legal) return;
+    if (!legal) return false;
 
     const playedUci = `${from}${to}${legal.promotion ?? ''}`;
     if (playedUci === expectedUci || `${from}${to}` === expectedUci.slice(0, 4)) {
@@ -88,9 +96,11 @@ export function TacticsTrainer() {
         }
         setStatus('playing');
       }
+      return true;
     } else {
       setStatus('wrong');
       setSelectedSq(null);
+      return true;
     }
   };
 
@@ -149,6 +159,9 @@ export function TacticsTrainer() {
           </div>
 
           <div
+            ref={boardContainerRef}
+            role="group"
+            aria-label={`Tactics board for ${activePuzzle.title}`}
             className="relative w-full max-w-[540px] aspect-square select-none overflow-hidden rounded-2xl border-[6px] shadow-2xl"
             style={{ borderColor: activeTheme.borderColor }}
           >
@@ -165,14 +178,26 @@ export function TacticsTrainer() {
                   return (
                     <div
                       key={sq}
+                      data-square={sq}
                       role="button"
-                      tabIndex={0}
-                      aria-label={`Puzzle square ${sq}`}
+                      tabIndex={focusedSq === sq ? 0 : -1}
+                      aria-label={formatSquareAriaLabel('Puzzle square', sq, piece, {
+                        selected: isSelected,
+                        legalTarget: isTarget,
+                      })}
+                      onFocus={() => setFocusedSq(sq)}
                       onClick={() => handleSquareClick(sq)}
                       onKeyDown={(e) => {
                         if (e.key === 'Enter' || e.key === ' ') {
                           e.preventDefault();
                           handleSquareClick(sq);
+                          return;
+                        }
+                        const nextSq = getNextSquareFromKey(sq, e.key, false);
+                        if (nextSq) {
+                          e.preventDefault();
+                          setFocusedSq(nextSq);
+                          focusBoardSquare(boardContainerRef.current, nextSq);
                         }
                       }}
                       onDragOver={(e) => e.preventDefault()}
@@ -243,6 +268,20 @@ export function TacticsTrainer() {
               )}
             </div>
           </div>
+
+          <div className="sr-only" aria-live="polite" data-testid="tactics-live-announcer">
+            {status === 'solved'
+              ? `Solution found! ${activePuzzle.explanation}`
+              : status === 'wrong'
+                ? 'Not the strongest move. Look for checks, captures, or undefended pieces.'
+                : `${turn === 'w' ? 'White' : 'Black'} to play for ${activePuzzle.title}.`}
+          </div>
+
+          <SanMoveInput
+            fen={fen}
+            disabled={status === 'solved'}
+            onSubmitMove={(from, to) => tryPuzzleMove(from, to)}
+          />
         </div>
 
         {/* Right: Tactics Dashboard & Controls */}
